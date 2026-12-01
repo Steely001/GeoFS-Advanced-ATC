@@ -4,7 +4,7 @@
 
 GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with multiplayer chat, frequency-aware virtual COM, airport surface diagrams, METAR/ATIS tools, radar data blocks and range-and-bearing measurements.
 
-> **Current release:** `4.19.0`  
+> **Current release:** `4.25.0`  
 > **Target platform:** GeoFS **Beta 4.0**  
 > **Userscript manager:** Tampermonkey  
 > **Project scope:** flight simulation and ATC role-play only.
@@ -17,6 +17,10 @@ GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with mult
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [How the COM system works](#how-the-com-system-works)
+- [Fixed local ATC voice](#fixed-local-atc-voice)
+- [Human ATC presence and position takeover](#human-atc-presence-and-position-takeover)
+- [Hybrid AI Ground and Tower](#hybrid-ai-ground-and-tower)
+- [AI Worker deployment](#ai-worker-deployment)
 - [Interface guide](#interface-guide)
 - [Data sources and attribution](#data-sources-and-attribution)
 - [Performance and network behaviour](#performance-and-network-behaviour)
@@ -85,9 +89,9 @@ The userscript has two complementary modes:
 - **Live Map (`map.php`):** the controller writes a message and selects a COM frequency. The message remains readable in multiplayer chat and includes frequency metadata for compatible ATC Desk simulator clients.
 - **Simulator (`geofs.php`):** the script reads the pilot's native GeoFS COM1 frequency and tags outgoing pilot chat with that frequency when the message fits within GeoFS's message-length limit.
 
-On the simulator side, a received ATC transmission is spoken by the browser only when its COM1 frequency matches the transmission frequency. The instruction is also shown in an on-screen subtitle. Ordinary chat text remains visible in GeoFS; frequency matching controls the additional voice playback, not text visibility.
+On the simulator side, human ATC transmissions are spoken only when their COM frequency matches the pilot's native COM1 and remain readable in GeoFS chat. Since 4.25, AI replies use a separate recipient-keyed WebSocket channel: they appear only as local ATC voice and a top-of-screen subtitle, never as chat messages.
 
-The browser's speech engine must be unlocked by a normal user interaction (for example, clicking or pressing a key in the simulator). The script uses the browser's built-in Speech Synthesis API; no separate audio package is required.
+**The current release keeps the controller voice to one automatically selected local English voice.** Players have no voice selector or tuning controls. ATC Desk ranks voices exposed by the browser/operating system, preferring Natural/Neural voices, then Google US English and established platform voices. It applies one fixed speech profile, aviation-aware pronunciation and opening/closing radio squelch effects. No external TTS service, API key, token, server or additional account is required.
 
 ### 4. Airport surface charts
 
@@ -189,7 +193,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 ### Install from this GitHub repository
 
 1. Install Tampermonkey in your browser.
-2. Open [`GeoFS_ATC_Desk_v4.19.user.js`](GeoFS_ATC_Desk_v4.19.user.js) in this repository.
+2. Open [`GeoFS_ATC_Desk_v4.25.user.js`](GeoFS_ATC_Desk_v4.25.user.js) in this repository.
 3. Open the **Raw** view. Tampermonkey should display its userscript installation page.
 4. Select **Install**.
 5. Sign in to GeoFS Beta 4.0 and reload the Live Map.
@@ -198,7 +202,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 Once this repository is published, the direct installation URL will follow this pattern:
 
 ```text
-https://raw.githubusercontent.com/<GITHUB-OWNER>/<REPOSITORY-NAME>/main/GeoFS_ATC_Desk_v4.19.user.js
+https://raw.githubusercontent.com/<GITHUB-OWNER>/<REPOSITORY-NAME>/main/GeoFS_ATC_Desk_v4.25.user.js
 ```
 
 Replace the two placeholders with the actual GitHub owner and repository name.
@@ -209,7 +213,7 @@ Replace the two placeholders with the actual GitHub owner and repository name.
 2. Install the new version from the repository's Raw view.
 3. Fully reload the GeoFS Live Map and simulator tabs.
 
-Do not run multiple ATC Desk versions at the same time. Version 4.19 contains duplicate-version guards for earlier releases.
+Do not run multiple ATC Desk versions at the same time. Version 4.25 contains duplicate-version guards for earlier releases.
 
 ---
 
@@ -221,19 +225,22 @@ Do not run multiple ATC Desk versions at the same time. Version 4.19 contains du
 2. Open the Live Map. The ATC Desk panel appears in the upper-right corner.
 3. Select **AIRPORT** and enter the airport's ICAO code (for example, `KMIA`).
 4. Press **LOAD**. METAR, published COM frequencies and the airport surface chart are requested independently.
-5. Select **COMMS**. Choose a service from the channel dropdown, or enter a frequency manually.
-6. Type a message and press **SEND**.
+5. For AI Ground/Tower, make sure the project maintainer has deployed and configured the companion Worker (see [AI Worker deployment](#ai-worker-deployment)); keep at least one signed-in Live Map tab open after the airport chart and frequencies load.
+6. Select **COMMS**. Choose a service from the channel dropdown, or enter a frequency manually.
+7. Type a message and press **SEND**.
    - Leave the COM frequency blank for ordinary public chat.
    - Set a valid COM frequency to send readable chat with virtual COM voice metadata.
-7. Use **RADAR** for traffic labels and map styling, and **TOOLS** for RBL measurements.
+8. Open **ATC**, select the service you are staffing and press **TAKE CONTROL**. Confirm that the panel reports **YOU CONTROL**.
+9. Press **RELEASE CONTROL** before leaving the position.
+10. Use **RADAR** for traffic labels and map styling, and **TOOLS** for RBL measurements.
 
 ### Pilot setup
 
 1. Install the same userscript.
 2. Sign in and open GeoFS Beta 4.0's simulator page.
 3. Tune the simulator's native **COM1** radio to the frequency used by the controller.
-4. Interact with the simulator once to unlock browser audio.
-5. Compatible ATC transmissions on the tuned COM1 frequency are spoken and displayed as subtitles. The text remains available in the normal GeoFS chat.
+4. The fixed ATC voice is selected automatically when the browser voice list becomes available. There are no player voice settings.
+5. Interact with the simulator once to unlock browser audio. Human ATC transmissions on the tuned COM1 frequency are spoken and remain readable in normal GeoFS chat. AI replies are different: they are voice-and-subtitle only and are never added to chat. A small read-only indicator shows the selected standard voice.
 
 **Important:** Selecting a frequency in the Live Map ATC Desk does not remotely tune a pilot's COM1. Each pilot must tune their own native simulator radio.
 
@@ -243,8 +250,8 @@ Do not run multiple ATC Desk versions at the same time. Version 4.19 contains du
 
 GeoFS multiplayer chat is still the transport. ATC Desk attaches a COM frequency marker to messages; compatible ATC Desk clients interpret that marker locally.
 
-- **Text:** messages remain readable in GeoFS multiplayer chat. They are not hidden from players who are tuned to a different frequency.
-- **Voice:** the simulator-side script plays a controller transmission only when the pilot's native COM1 matches the message's COM frequency.
+- **Text:** human ATC messages remain readable in GeoFS multiplayer chat and are not hidden from players tuned to a different frequency. AI-generated replies are excluded from this chat path and are delivered privately as voice plus the top subtitle.
+- **Voice:** the simulator-side script plays a controller transmission only when the pilot's native COM1 matches the message's COM frequency. Speech is generated locally through the browser/operating-system Speech Synthesis voices.
 - **ATC console highlighting:** pilot messages are highlighted when their frequency matches the controller console's currently selected channel. Other messages remain in the chat history.
 - **Pilot frequency tagging:** the simulator-side script reads GeoFS COM1 and adds its frequency marker to outgoing pilot chat when the resulting message remains within the supported message length.
 - **Public messages:** an empty frequency field sends a normal public chat message without virtual COM voice routing.
@@ -252,6 +259,123 @@ GeoFS multiplayer chat is still the transport. ATC Desk attaches a COM frequency
 This is a role-play communication layer built on chat metadata. It is not a real radio transmitter, a voice conference system or a simulation of radio propagation.
 
 ---
+
+## Fixed local ATC voice
+
+ATC Desk 4.25 uses one fixed local voice profile. Players cannot select a different voice or change its speed, pitch, volume, pronunciation rules or radio effects.
+
+### Automatic voice selection
+
+The addon inspects the English voices exposed by the browser/operating system and selects one using a fixed quality-priority score:
+
+1. Voices explicitly identified as **Natural**, **Neural**, **Premium** or **Enhanced**.
+2. Newer Microsoft natural voices when exposed by the system.
+3. Google US English when available.
+4. Established English platform voices (for example, common Apple voices).
+5. Other English voices, preferring en-US and then other English locales.
+
+The selected voice is displayed in a small read-only **ATC VOICE · FIXED STANDARD** indicator. Old voice preferences saved by previous releases are deliberately ignored.
+
+### Fixed speech profile
+
+All pilots use the same addon-controlled settings: English (US) target language, 0.93 speech rate, neutral pitch, full speech volume, aviation pronunciation normalization enabled, and radio opening/closing effects enabled.
+
+Aviation normalization covers common airline callsigns, phonetic letters, runway designators, headings, flight levels, altitude instructions, QNH/QFE, squawk codes, time groups and COM frequencies. For human ATC transmissions, the original message remains unchanged in chat and subtitles; only the spoken copy is normalized. AI replies have no chat copy and are displayed in the top subtitle.
+
+### Radio sound effects and technical limitation
+
+Short, filtered VHF-style squelch/static bursts play immediately before and after the spoken message. The Web Speech API sends synthesized speech directly to the system audio output and does not expose a PCM stream for this userscript to process. Therefore the addon cannot apply a true 300–3400 Hz equalizer or dynamic compressor to the speech itself. The radio bursts are separate sound effects, not filtering of the voice.
+
+### Important voice consistency note
+
+The addon does not let players choose the voice, but local speech voices are supplied by each player's browser and operating system. The automatic priority is the same for everyone; the exact voice can differ between devices if they expose different voice inventories. If every player must hear the exact same identical voice, a shared neural TTS service or a bundled speech engine would be required. The local speech voice remains independent of the optional AI Worker: ATC voice playback itself requires no TTS cloud service, token or separate endpoint.
+
+If no English voice is exposed, subtitles remain available. Human ATC text remains available in chat; AI replies remain voice/subtitle-only and will not be copied into chat. Spoken audio may not work until an English system voice is installed and the browser is restarted.
+
+The implementation uses the browser's [SpeechSynthesis `getVoices()` API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis/getVoices) and listens for the [`voiceschanged` event](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis/voiceschanged_event). The browser/OS supplies the actual voice synthesis engine.
+
+## Human ATC presence and position takeover
+
+Version 4.23 introduced human controller presence and per-position takeover. Version 4.24 builds on that lease system with a companion AI dispatcher for unstaffed Ground and Tower services.
+
+### Controller workflow
+
+1. Open the **ATC** tab on the Live Map.
+2. Load an airport in **AIRPORT** so its published frequency positions are available.
+3. Select one position (for example, Tower, Ground or Approach). The selection also tunes the ATC Desk COM field to that frequency.
+4. Press **TAKE CONTROL**. The client sends a claim through GeoFS multiplayer chat and waits five seconds for competing claims to arrive and be arbitrated.
+5. When the claim is accepted, the panel shows **YOU CONTROL** and sends a presence heartbeat every 10 seconds.
+6. Press **RELEASE CONTROL** when finished. If the controller disconnects or stops sending heartbeats, the position expires after 35 seconds and returns to an unstaffed state.
+
+A controller can hold one position at a time. Changing airport or tuning away from the controlled service releases the position. The ATC roster displays each airport service as either occupied by a human controller or unstaffed.
+
+### Handover model and current scope
+
+- Presence is tracked **per airport, service and frequency**. A human Tower controller does not take Approach or Ground offline.
+- Human presence has priority by design. Version 4.24 checks the human owner before an AI request and again after the model response.
+- Simultaneous claims are compared using GeoFS server time and a deterministic controller/session tie-break. Because the current implementation uses the multiplayer chat transport rather than a dedicated authoritative lock server, this is a best-effort distributed lease, not a guaranteed server-side reservation.
+- Human-presence and AI-dispatcher control frames are filtered by version 4.25+ clients. Older addon versions may display internal control frames; all participants should update to 4.25.
+- If the AI Worker is configured and an eligible Live Map dispatcher is online, an unstaffed Ground or Tower position may be handled by the AI. Approach, Departure and Center/Control remain unstaffed unless a human takes them.
+
+This feature is for GeoFS simulation and role-play only. It must not be used for real-world air traffic control.
+
+## Hybrid AI Ground and Tower
+
+Version 4.24 introduced an optional AI dispatcher for unstaffed **GROUND** and **TOWER** positions. The model is Gemini 3.5 Flash-Lite, called through a project-maintained Cloudflare Worker. The Gemini key stays in the Worker secret; it is never placed in the userscript or distributed to pilots.
+
+### How the AI dispatcher works
+
+1. A signed-in Live Map session loads an airport's frequency list and airport surface chart.
+2. The configured AI Worker is checked through its `/health` endpoint.
+3. Eligible Live Map sessions elect one dispatcher for that airport using the `GAF24` multiplayer control frame.
+4. The elected session watches frequency-tagged pilot messages on the loaded airport's Ground and Tower channels.
+5. Before calling the model, it checks that no human owns the exact airport/service/frequency position.
+6. It sends a short, bounded context to the Worker: airport ICAO, service, frequency, callsign, pilot request, fresh aircraft data, chart facts and METAR where available.
+7. After the model responds, the dispatcher checks human presence again. If a human has taken over while the model was processing, the AI response is discarded.
+8. The reply is sent as a targeted virtual-COM packet. Only the addressed ATC Desk simulator client whose COM1 matches the frequency plays the voice.
+
+One Live Map tab acts as the dispatcher for one airport. Its heartbeat is sent every 10 seconds; the lease expires after 35 seconds if the tab closes or stops communicating. Another eligible Live Map session can then be elected. The dispatcher is a browser tab, not an always-on server process.
+
+### Supported services and limits
+
+| Service | AI role in 4.25 |
+|---|---|
+| Ground | Can acknowledge requests and, when a route can be traced through the loaded community taxi-network graph to a matching holding point, construct a chart-derived taxi-to-holding-point message ending in **HOLD SHORT**. If no path is found, it asks for missing information and tells the pilot to remain in position. |
+| Tower | Informational acknowledgements only. It does not issue takeoff, landing, line-up, runway-entry, runway-crossing, runway-vacating or go-around clearances. Those requests require a human Tower controller. |
+| Approach / Departure / Control | Not AI-operated in this release. A human controller can still take these positions. |
+| Emergencies / distress | The AI does not handle emergency traffic and refers the pilot to a human controller. |
+
+AI requests are considered only when the pilot's multiplayer aircraft data is fresh and within the local service-range checks (Ground: 2.5 NM / 2,500 ft; Tower: 12 NM / 12,000 ft). The client also applies a per-pilot response cooldown.
+
+**Ground route limitation:** the route finder uses the loaded community chart's graph and holding-point data. It does not validate live traffic, runway occupancy, airport closures, one-way taxi restrictions or official airport procedures. Treat any route as an in-simulator chart-derived suggestion only. The AI is not an operational controller.
+
+### Private AI voice and on-screen subtitle
+
+AI replies include the COM frequency plus a pseudonymous recipient hash. ATC Desk 4.25+ simulator clients receive the reply through a dedicated recipient-keyed WebSocket and check the matching identity plus native COM1 before playback.
+
+AI replies do not travel through GeoFS shared multiplayer chat. Only the addressed simulator client receives the AI message through the Worker-backed private voice channel; it appears as speech and a top subtitle. Human ATC messages remain frequency-wide chat/COM broadcasts. Pilot-originated requests are still detected from the existing frequency-tagged GeoFS chat messages and may remain visible.
+
+### Human takeover behaviour
+
+- If a human owns the exact position, the AI does not send a reply on that position.
+- If a human takes over while the model is responding, the dispatcher checks again and drops the AI reply.
+- If a human releases the position or their presence lease expires, the position becomes eligible for AI replies again, provided the Worker and airport data remain available.
+
+## AI Worker deployment
+
+The AI feature is **not ready immediately after installing the unconfigured source userscript**. The project maintainer must deploy the companion Worker once and replace the placeholder `AI_ATC_ENDPOINT` in the community userscript with the deployed URL. After the maintainer publishes that configured build, pilots do not need a personal token, API key, cloud account or extra setup.
+
+See [`AI_ATC_SETUP.md`](AI_ATC_SETUP.md) for the full setup. In brief:
+
+1. Create a Gemini API key for the project and store it as the Cloudflare Worker secret `GEMINI_API_KEY`.
+2. Deploy `worker.mjs` using the included `wrangler.toml` and its SQLite-backed rate limiter.
+3. Replace `https://YOUR-AI-WORKER.workers.dev/v1/respond` in the userscript with the deployed Worker URL.
+4. Publish the configured userscript and have all participants install version 4.25 or later.
+5. Keep at least one signed-in Live Map session open with the airport's frequencies and chart loaded.
+
+The starter Worker limits are 12 requests per pilot per hour, 30 per IP per hour, 500 requests per day and 5,000 per month across the community. These are request caps, not guaranteed spend caps; the maintainer should also monitor provider usage and configure budget alerts. CORS origin checks are not authentication, and the pseudonymous player hash is not a cryptographic identity. The public endpoint is rate-limited but not abuse-proof.
+
+The Gemini free tier may use submitted content to improve Google products; the paid tier states that submitted content is not used for product improvement. Review the current [Gemini API pricing and data-use terms](https://ai.google.dev/gemini-api/docs/pricing) before public deployment. The Worker sends role-play chat text and limited game context only; users should not include personal or sensitive information in simulator chat.
 
 ## Interface guide
 
@@ -261,6 +385,7 @@ This is a role-play communication layer built on chat metadata. It is not a real
 | **AIRPORT** | ICAO, Load, Clear, chart layer toggles, zoom, Fit Airport | Airport diagram, runway/taxiway/gate labels, METAR/frequency load trigger |
 | **TOOLS** | Set Point A, Set Point B, Clear, magnetic variation override | Range and bearing measurement |
 | **COMMS** | Chat, channel selector, COM frequency, Send, Update Now, Clear Chat, METAR refresh, ATIS builder | Controller communications and weather/ATIS tools |
+| **ATC** | Position selector, Take Control, Release Control, controller roster | Human controller presence and per-position ownership |
 
 The panel can be collapsed using the **ATC DESK** button. The active tab is remembered locally. The last airport ICAO, tuned frequency and ATIS information letter are also stored in browser local storage where applicable.
 
@@ -289,6 +414,7 @@ METAR API attribution: **NOAA NWS · Datamask Aviation**. See the [Datamask API 
 ## Performance and network behaviour
 
 - Chat polling is normally scheduled every **2 seconds**.
+- Human ATC presence heartbeats are queued every **10 seconds** while a position is held; remote leases expire after **35 seconds** without a heartbeat.
 - The native GeoFS multiplayer map updater is configured for **1050 ms**. ATC Desk uses the native GeoFS aircraft markers and taps the native map response for Data Block positioning; it does not draw duplicate aircraft icons.
 - Data Blocks redraw locally every **250 ms** and do not issue their own network requests.
 - METAR refreshes every **60 seconds** for the currently loaded ICAO.
@@ -310,13 +436,24 @@ External requests may fail because of provider outages, network connectivity, CO
 - Deep zoom can enlarge the last available raster tile level; it does not provide higher-resolution source imagery.
 - Data Block labels can be hidden when many aircraft are close together. The underlying native GeoFS aircraft markers remain visible.
 - Leader lines are simple short-term projections from available speed and course/heading data. They do not account for future turns, wind, navigation routes or ATC clearances.
-- Browser voice playback depends on browser speech-synthesis support and user-gesture audio unlocking. Voice playback is supplemental; the text message remains the primary record.
+- Voice playback depends on browser speech-synthesis support, an available English voice and user-gesture audio unlocking. All players get the same automatic voice-priority policy and fixed speech profile, but the exact selected voice can differ by operating system/browser voice inventory. Radio effects are separate squelch/static bursts; the addon cannot equalize or compress the native speech audio because the Web Speech API does not expose that audio stream. Voice playback is supplemental. Human ATC text remains available in the shared chat; AI replies are intentionally voice/subtitle-only and have no chat record.
 - On the simulator page, ATC Desk sets the native GeoFS AI ATC level to zero while the human-ATC voice bridge is active. It saves the previous ATC level/enabled state and attempts to restore it when the page is unloaded. If the page is forcibly terminated, verify your simulator ATC preference after reopening GeoFS.
 - The script relies on GeoFS Beta 4.0 internal JavaScript APIs, which may change without notice.
 
 **Not for real-world aviation use.** This project is a flight-simulation and role-play aid. It is not certified for navigation, separation, flight planning, operational weather decisions or real ATC communications. Always use authorised, current aviation publications and services for real operations.
 
 ---
+
+### Hybrid AI ATC limitations
+
+- AI is optional and requires a project-maintained Worker. The repository userscript intentionally contains a placeholder Worker URL until the maintainer deploys the service.
+- One Live Map browser tab must remain open with the airport frequency list and chart loaded; it acts as the airport dispatcher. This is not a standalone always-on server.
+- The AI supports Ground and Tower only. Tower is informational and does not issue runway-operation clearances. Approach, Departure and Control are not AI-operated.
+- The Ground route graph does not validate live traffic, runway occupancy, closures, one-way restrictions or official procedures. It is for GeoFS role-play only.
+- AI replies are voice/subtitle only and are not posted to GeoFS chat. Pilot-originated requests and human ATC messages retain their existing chat behavior.
+- The Worker uses a public endpoint with CORS, validation and rate limits. CORS and a pseudonymous player hash are not authentication; the endpoint is not abuse-proof.
+- Position arbitration and dispatcher election use leases over GeoFS multiplayer chat, not a dedicated authoritative locking service. The five-second settlement and deterministic ordering are best-effort.
+- All controllers and pilots should use ATC Desk 4.25+ so the internal GAF23/GAF24 frames are filtered and the private AI voice channel is available.
 
 ## Troubleshooting
 
@@ -350,8 +487,10 @@ The upstream service may have no report for the requested station or may be temp
 
 - Make sure the simulator-side userscript is installed and active on `geofs.php`.
 - Confirm that the pilot's native COM1 matches the frequency selected by the controller.
-- Click or press a key in the simulator to unlock browser audio.
-- Check that browser speech synthesis is available and that the browser is not muted.
+- Click or press a key in the simulator to unlock audio.
+- Check the read-only **ATC VOICE** indicator. If it reports that no English system voice is available, install an English text-to-speech voice through the operating system and restart the browser.
+- Inspect the browser console for `Fixed local ATC voice selected` or speech synthesis errors if playback does not start.
+- Check that the pilot's native COM1 matches the ATC transmission frequency.
 - Remember that public chat messages without a COM frequency are not routed to virtual COM voice.
 
 ### Chat or map updates are delayed
@@ -364,7 +503,7 @@ Check the status line and server response time. GeoFS may respond slowly or rate
 
 Bug reports are most useful when they include:
 
-- ATC Desk version (currently `4.19.0`)
+- ATC Desk version (currently `4.25.0`)
 - GeoFS page type (`map.php` or `geofs.php`)
 - Browser and userscript manager versions
 - Airport ICAO, if the issue concerns airport data
@@ -378,3 +517,12 @@ Feature suggestions are welcome. Please keep requests specific and indicate whet
 ## Project status
 
 GeoFS ATC Desk is an independent community userscript. It is not affiliated with or endorsed by GeoFS, OurAirports, Datamask Aviation or the maintainers of GeoFsRampRadar. Third-party names and services belong to their respective owners.
+
+
+## AI ATC delivery: private voice only
+
+Starting with **4.25**, AI-generated replies do **not** use GeoFS multiplayer chat. The elected Live Map AI dispatcher sends the validated reply to the companion Cloudflare Worker, which routes it through a dedicated recipient-keyed WebSocket channel. Only the simulator client connected under the matching pseudonymous GeoFS player key can receive it. The pilot hears the fixed ATC voice and sees the top-of-screen ATC subtitle; the AI reply is not inserted into the public chat or the ATC Desk chat log.
+
+Human ATC transmissions are unchanged: human controller messages continue to use the normal frequency-wide COM/chat path. Pilot requests are still detected from the existing frequency-tagged GeoFS pilot chat messages; those pilot-originated messages may remain visible in chat. This change suppresses **AI outbound replies**, not pilot-originated requests or human ATC messages.
+
+The private voice channel requires the updated 4.25 Worker deployment, including the `AI_PRIVATE_CHANNEL` Durable Object binding and the `v2` migration. See [AI_ATC_SETUP.md](AI_ATC_SETUP.md).
