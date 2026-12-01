@@ -1,0 +1,28 @@
+name = "geofs-atc-ai"
+main = "worker.mjs"
+compatibility_date = "2026-11-30"
+
+# One SQLite-backed Durable Object provides shared per-pilot, per-IP,
+# daily and monthly request counters for the public AI endpoint.
+[[durable_objects.bindings]]
+name = "AI_RATE_LIMITER"
+class_name = "GeoFSRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GeoFSRateLimiter"]
+
+[vars]
+AI_PER_PLAYER_HOURLY = "12"
+AI_PER_IP_HOURLY = "30"
+AI_DAILY_LIMIT = "500"
+AI_MONTHLY_LIMIT = "5000"
+
+# Private voice-only delivery channel; no AI reply is sent through GeoFS chat.
+[[durable_objects.bindings]]
+name = "AI_PRIVATE_CHANNEL"
+class_name = "GeoFSAiPrivateChannel"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["GeoFSAiPrivateChannel"]
