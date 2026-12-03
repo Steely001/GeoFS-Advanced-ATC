@@ -609,7 +609,10 @@ async function updateAirportTrafficCoordinator(env, payload, intent = '') {
         runway: parseRequestedRunway(payload.pilotMessage),
         aircraft: payload.aircraft,
         trafficSnapshot: payload.trafficSnapshot,
-        airport: { runwayGeometry: payload.airport?.runwayGeometry || [] }
+        airport: {
+          runways: payload.airport?.runways || [],
+          runwayGeometry: payload.airport?.runwayGeometry || []
+        }
       })
     });
     const response = await stub.fetch(request);
