@@ -10,6 +10,8 @@
 - Tower è meno rigida nel role-play: dati multiplayer o geometria pista mancanti/non aggiornati non bloccano automaticamente la risposta simulata. La risposta avvisa che la verifica del traffico è incompleta.
 - Se i dati disponibili rilevano positivamente un altro aeromobile sulla superficie della pista, l'operazione simulata viene bloccata. Traffico vicino ma non sulla superficie genera un avviso, non un blocco automatico.
 - Restano i controlli su pista non presente in carta e coerenza tra stato a terra/in volo e richiesta.
+- L'AI adotta uno stile di role-play più collaborativo: riutilizza il contesto, evita domande ripetitive e propone indicazioni utili senza trasformare ogni dato facoltativo mancante in un blocco.
+- Il Worker espone `workerBuild: "4.28.2"` su `/health` e nelle risposte AI, per riconoscere una distribuzione Cloudflare non aggiornata.
 
 ## 1. Pubblicazione Cloudflare Worker
 
