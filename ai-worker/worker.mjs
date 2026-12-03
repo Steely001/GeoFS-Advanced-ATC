@@ -241,7 +241,7 @@ function needsHumanEmergency(text) {
 }
 
 function needsHumanRunwayOperation(text) {
-  return /\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|departure clearance|clearance for departure|request departure|ready for departure|landing clearance|request landing clearance|line[- ]?up|line up and wait|cross(?:ing)? runway|runway crossing|taxi across runway|enter runway|vacate runway|go[- ]?around|cleared to land|cleared for takeoff)\b/i.test(text);
+  return /\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|departure clearance|clearance for departure|request departure|request to depart|clear me to depart|ready for departure|landing clearance|request landing clearance|line[- ]?up|line up and wait|cross(?:ing)? runway|runway crossing|taxi across runway|enter runway|vacate runway|go[- ]?around|cleared to land|cleared for takeoff)\b/i.test(text);
 }
 
 function needsHumanGroundRunwayOperation(text) {
