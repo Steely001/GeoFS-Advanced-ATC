@@ -59,7 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
-  assert.equal(health.workerBuild, '4.28.3');
+  assert.equal(health.workerBuild, '4.28.4');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -289,8 +289,32 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
   assert.doesNotMatch(json.reply, /GEOFS SIM ATC:/i);
-  assert.match(json.reply, /simulated takeoff clearance issued/i);
+  assert.match(json.reply, /cleared for takeoff/i);
+  assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
   assert.equal(geminiCalls, before, 'Runway clearance is gated by deterministic game traffic logic');
+}
+
+// Tower departure-clearance wording must enter the deterministic takeoff gate.
+for (const [index, pilotMessage] of [
+  'Tower, request departure clearance runway 27R.',
+  'Tower, request clearance for departure runway 27R.',
+  'Tower, departure clearance runway 27R please.'
+].entries()) {
+  const before = geminiCalls;
+  const { status, json } = await call('/v1/request', {
+    requestId: `sim-departure-airborne-${index}`, icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'TOWER', frequency: '119.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY', pilotMessage, conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 3500, speedKnots: 120, heading: 90, onGround: false },
+    distanceFromAirportNm: 1,
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L', '27R'], taxiways: [], gates: [], holdingPoints: [], metar: '' },
+    trafficSnapshot: { available: false, players: [] }, groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.match(json.reply, /unable takeoff clearance while airborne/i);
+  assert.doesNotMatch(json.reply, /cleared for takeoff/i);
+  assert.equal(geminiCalls, before, 'Tower departure clearance must be checked deterministically before Gemini');
 }
 
 // A nearby GeoFS aircraft blocks the simulated runway operation.
@@ -311,10 +335,10 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
   assert.match(json.reply, /is occupied by GEOFS22/i);
-  assert.doesNotMatch(json.reply, /simulated (?:takeoff|landing) clearance issued/i);
+  assert.doesNotMatch(json.reply, /(?:cleared for takeoff|cleared to land)/i);
 }
 
-// Missing traffic data or runway geometry uses a permissive GeoFS gameplay fallback with an explicit caveat.
+// Missing traffic data or runway geometry does not create a gameplay dead-end or leak internal diagnostics.
 {
   const { status, json } = await call('/v1/request', {
     requestId: 'sim-takeoff-unknown', icao: 'KSEA', airportName: 'Seattle Tacoma',
@@ -328,9 +352,8 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.match(json.reply, /simulated takeoff clearance issued/i);
-  assert.match(json.reply, /permissive GeoFS gameplay mode/i);
-  assert.match(json.reply, /runway occupancy could not be fully checked/i);
+  assert.match(json.reply, /cleared for takeoff/i);
+  assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
 
 // Tower landing clearance remains playable when GeoFS lacks optional snapshot or runway geometry.
@@ -348,10 +371,9 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.28.3');
-  assert.match(json.reply, /simulated landing clearance issued/i);
-  assert.match(json.reply, /permissive GeoFS gameplay mode/i);
-  assert.match(json.reply, /runway occupancy could not be fully checked/i);
+  assert.equal(json.workerBuild, '4.28.4');
+  assert.match(json.reply, /cleared to land/i);
+  assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
 
 // Director is a distinct supported service and may issue bounded game-only terminal vectors.
@@ -417,7 +439,7 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
 }
 
 
-// A stale multiplayer snapshot permits the game action but must disclose the incomplete check.
+// A stale multiplayer snapshot permits the game action without exposing internal data diagnostics.
 {
   const { status, json } = await call('/v1/request', {
     requestId: 'sim-takeoff-stale', icao: 'KSEA', airportName: 'Seattle Tacoma',
@@ -432,9 +454,8 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /simulated takeoff clearance issued/i);
-  assert.match(json.reply, /permissive GeoFS gameplay mode/i);
-  assert.match(json.reply, /runway occupancy could not be fully checked/i);
+  assert.match(json.reply, /cleared for takeoff/i);
+  assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
 
 // A takeoff operation is a Tower role in the GeoFS simulation, not Ground.
@@ -452,7 +473,7 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   });
   assert.equal(status, 200);
   assert.match(json.reply, /belongs to TOWER/i);
-  assert.doesNotMatch(json.reply, /simulated takeoff clearance issued/i);
+  assert.doesNotMatch(json.reply, /cleared for takeoff/i);
 }
 
 // Emergency follow-ups are handed to Gemini after the first deterministic acknowledgement.
