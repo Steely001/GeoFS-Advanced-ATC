@@ -97,7 +97,7 @@ function sanitizeTrack(input, key, now, pilotId = '') {
     altitudeFt: finite(input.altitudeFt) ? clamp(Number(input.altitudeFt), -2000, 80000) : null,
     speedKnots: finite(input.speedKnots) ? clamp(Number(input.speedKnots), 0, 1500) : null,
     heading: finite(input.heading) ? ((Number(input.heading) % 360) + 360) % 360 : null,
-    onGround: input.onGround === true,
+    onGround: typeof input.onGround === 'boolean' ? input.onGround : null,
     updatedAt: now
   };
 }
@@ -125,7 +125,9 @@ export class GeoFSAirportTrafficCoordinator {
     if (!/^[A-Z0-9]{4}$/.test(icao) || !/^[a-z0-9_-]{1,32}$/i.test(pilotId) || !allowedIntents.has(intent)) {
       return Response.json({ ok: false, error: 'Invalid coordination identity or intent.' }, { status: 400 });
     }
-    if (intent && !runway) {
+    const listedRunways = Array.isArray(input.airport?.runways)
+      ? input.airport.runways.map(validRunway).filter(Boolean) : [];
+    if (intent && (!runway || !listedRunways.includes(runway))) {
       return Response.json({ ok: false, error: 'A charted runway is required for sequencing.' }, { status: 400 });
     }
 
@@ -219,7 +221,7 @@ export class GeoFSAirportTrafficCoordinator {
           && item.ends.some(end => validRunway(end?.id) === runway));
         if (runwayRecord) {
           for (const track of Object.values(state.tracks)) {
-            if (!track || track.pilotId === pilotId || track.onGround !== true) continue;
+            if (!track || track.pilotId === pilotId) continue;
             const projection = runwayProjection(track, runwayRecord);
             const halfWidthNm = finite(runwayRecord.widthM) ? Number(runwayRecord.widthM) / 3704 : 0.025;
             if (projection && projection.t >= -0.015 && projection.t <= 1.015
