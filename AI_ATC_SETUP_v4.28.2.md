@@ -17,7 +17,8 @@
 2. Apri `ai-worker/worker.mjs`.
 3. Nel repository GitHub sostituisci il file `ai-worker/worker.mjs` con quello del pacchetto.
 4. Esegui il commit sul branch collegato a Cloudflare e attendi il deployment `Success`.
-5. Apri `https://geofs-atc-ai.streamingfidelis.workers.dev/health` e verifica `ok: true` e `privatePanelChannel: true`.
+5. Apri `https://geofs-atc-ai.streamingfidelis.workers.dev/health` e verifica `ok: true`, `privatePanelChannel: true` e `workerBuild: "4.28.2"`.
+   Il valore `workerBuild` deve corrispondere a questa versione; se manca o è diverso, il Worker distribuito non è ancora allineato al repository.
 
 Mantieni la configurazione precedente: non modificare `wrangler.toml`, binding, secret Gemini o migration Durable Object.
 
