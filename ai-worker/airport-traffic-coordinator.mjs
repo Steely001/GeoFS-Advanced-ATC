@@ -163,6 +163,16 @@ export class GeoFSAirportTrafficCoordinator {
       }
       const previousOwn = state.tracks['pilot:' + pilotId];
       if (ownTrack) state.tracks[ownTrack.key] = ownTrack;
+      if (heartbeat) {
+        for (const [key, queued] of Object.entries(state.requests)) {
+          if (queued.pilotId !== pilotId) continue;
+          const activeForPilot = state.active[queued.runway]?.pilotId === pilotId;
+          const completedDeparture = queued.kind === 'departure' && ownTrack?.onGround === false && !activeForPilot;
+          const completedArrival = queued.kind === 'arrival' && ownTrack?.onGround === true && !activeForPilot;
+          if (completedDeparture || completedArrival) delete state.requests[key];
+          else queued.lastSeenAt = now;
+        }
+      }
       for (const track of remoteTracks) state.tracks[track.key] = track;
 
       for (const [key, track] of Object.entries(state.tracks)) {
@@ -238,7 +248,8 @@ export class GeoFSAirportTrafficCoordinator {
           && item.ends.some(end => validRunway(end?.id) === runway));
         if (runwayRecord) {
           for (const track of Object.values(state.tracks)) {
-            if (!track || track.pilotId === pilotId) continue;
+            if (!track || track.pilotId === pilotId || track.onGround !== true
+                || now - Number(track.updatedAt || 0) > 15_000) continue;
             const projection = runwayProjection(track, runwayRecord);
             const halfWidthNm = finite(runwayRecord.widthM) ? Number(runwayRecord.widthM) / 3704 : 0.025;
             if (projection && projection.t >= -0.015 && projection.t <= 1.015
@@ -253,7 +264,8 @@ export class GeoFSAirportTrafficCoordinator {
       const conflicts = [];
       if (ownTrack && snapshotFresh) {
         for (const track of Object.values(state.tracks)) {
-          if (!track || track.pilotId === pilotId || track.key === ownTrack.key) continue;
+          if (!track || track.pilotId === pilotId || track.key === ownTrack.key
+              || now - Number(track.updatedAt || 0) > 15_000) continue;
           const conflict = predictConflict(ownTrack, track);
           if (conflict) conflicts.push(conflict);
         }
@@ -285,6 +297,9 @@ export class GeoFSAirportTrafficCoordinator {
               pilotId, callsign, kind: queueKind || (intent === 'landing' ? 'arrival' : 'departure'),
               requestKey, grantedAt: now, expiresAt: now + OPERATION_LOCK_TTL_MS
             };
+          } else {
+            active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+            state.active[runway] = active;
           }
         }
       }
