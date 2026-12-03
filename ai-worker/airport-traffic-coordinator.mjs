@@ -159,7 +159,11 @@ export class GeoFSAirportTrafficCoordinator {
       // Release a simulated runway slot after the aircraft changes game phase,
       // or after a short lease timeout when no fresh telemetry arrives.
       for (const [activeRunway, active] of Object.entries(state.active)) {
-        const track = state.tracks['pilot:' + active.pilotId];
+        let track = state.tracks['pilot:' + active.pilotId];
+        if (!track || Number(track.updatedAt) <= Number(active.grantedAt)) {
+          track = Object.values(state.tracks).find(item =>
+            item.callsign === active.callsign && Number(item.updatedAt) > Number(active.grantedAt));
+        }
         const changedPhase = track && Number(track.updatedAt) > Number(active.grantedAt)
           && ((active.kind === 'departure' && track.onGround === false)
             || (active.kind === 'arrival' && track.onGround === true));
@@ -190,6 +194,10 @@ export class GeoFSAirportTrafficCoordinator {
         } else {
           queueKind = ['landing', 'arrival_sequence'].includes(intent) ? 'arrival' : 'departure';
           requestKey = pilotId + ':' + runway;
+          // A pilot can wait for only one runway sequence at a time.
+          for (const [key, item] of Object.entries(state.requests)) {
+            if (item.pilotId === pilotId && key !== requestKey) delete state.requests[key];
+          }
           const existing = state.requests[requestKey];
           state.requests[requestKey] = {
             pilotId, callsign, runway, kind: queueKind,
@@ -223,6 +231,19 @@ export class GeoFSAirportTrafficCoordinator {
         }
       }
 
+      const conflicts = [];
+      if (ownTrack && snapshotFresh) {
+        for (const track of Object.values(state.tracks)) {
+          if (!track || track.pilotId === pilotId || track.key === ownTrack.key) continue;
+          const conflict = predictConflict(ownTrack, track);
+          if (conflict) conflicts.push(conflict);
+        }
+      }
+      conflicts.sort((a, b) => a.projectedDistanceNm - b.projectedDistanceNm);
+      if (conflicts.length && ['takeoff', 'line_up', 'landing'].includes(intent)) {
+        blockReason = 'traffic_conflict';
+      }
+
       const active = runway ? state.active[runway] : null;
       if (['takeoff', 'line_up', 'landing'].includes(intent)) {
         if (!['takeoff', 'line_up', 'landing'].includes(intent)) {
@@ -248,16 +269,6 @@ export class GeoFSAirportTrafficCoordinator {
           }
         }
       }
-
-      const conflicts = [];
-      if (ownTrack) {
-        for (const track of Object.values(state.tracks)) {
-          if (!track || track.pilotId === pilotId || track.key === ownTrack.key) continue;
-          const conflict = predictConflict(ownTrack, track);
-          if (conflict) conflicts.push(conflict);
-        }
-      }
-      conflicts.sort((a, b) => a.projectedDistanceNm - b.projectedDistanceNm);
 
       const queue = runway ? Object.values(state.requests)
         .filter(item => item.runway === runway)
