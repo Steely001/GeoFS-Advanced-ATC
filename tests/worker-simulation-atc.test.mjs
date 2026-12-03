@@ -95,6 +95,9 @@ for (const [index, service] of supported.entries()) {
   assert.ok(['respond', 'human_required'].includes(json.decision), `${service} decision`);
 }
 
+assert.equal(lastGeminiPayload.generationConfig.temperature, 0.3, 'ATC responses use a moderately conversational generation setting');
+assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE: Be a cooperative, natural ATC partner/i);
+
 // A normal Ground taxi query remains AI-managed; an unverified chart returns a concrete fallback.
 {
   nextModelDecision = { decision: 'human_required', reply: '' }; // deliberately over-cautious model
