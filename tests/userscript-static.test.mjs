@@ -59,3 +59,8 @@ assert.match(source, /updateAiPilotPanelFrequency\(handoffTarget\.frequency, ica
 assert.match(source, /getValidatedAiHandoff\(normalizedResult\.handoff, airport, service\)/,
   'Only a validated Worker handoff may change COM1');
 console.log('PASS: native COM1 handoff validation and automatic frequency switching.');
+
+assert.match(source, /getValidatedAiHandoff\(\{ service: redirectService, frequency: target\.frequency \}, airport, service\)/,
+  'Client-side Ground/Ramp redirects must use the same validated auto-handoff path');
+assert.match(source, /state\.aiPilotPreferredStationIcao/,
+  'The current airport should be preserved across the COM1 frequency change');
