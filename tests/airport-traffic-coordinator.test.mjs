@@ -32,7 +32,7 @@ function base(pilotId, callsign, intent, runway = '09L') {
       speedKnots: 0, heading: 90, onGround: true
     },
     trafficSnapshot: { available: false, observedAt: Date.now(), players: [] },
-    airport: { runwayGeometry: [{
+    airport: { runways: ['09L'], runwayGeometry: [{
       widthM: 45,
       ends: [{ id: '09L', lat: 47.45, lon: -122.31 }, { id: '27R', lat: 47.45, lon: -122.29 }]
     }] }
