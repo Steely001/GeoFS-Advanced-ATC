@@ -302,7 +302,10 @@ export class GeoFSAirportTrafficCoordinator {
         ok: true, available: true, icao, trafficAvailable: snapshotFresh,
         queueKind, queuePosition, queueLength, queue, sequences,
         operationAllowed, blockReason, runwayOccupiedBy,
-        activeOperation: active ? { callsign: active.callsign, kind: active.kind } : null,
+        activeOperation: (state.active[runway] || active) ? {
+          callsign: (state.active[runway] || active).callsign,
+          kind: (state.active[runway] || active).kind
+        } : null,
         conflicts: conflicts.slice(0, 3),
         previousOnGround: previousOwn?.onGround ?? null
       };
