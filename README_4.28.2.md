@@ -1,13 +1,13 @@
 # GeoFS ATC Desk 4.28.2
 
-**GeoFS Beta 4.0 · userscript 4.28.2 · Worker 4.28.3 · one frequency per service**
+**GeoFS Beta 4.0 · userscript 4.28.2 · Worker 4.28.4 · one frequency per service**
 
 > GeoFS role-play only. All clearances, vectors, frequencies, runway checks and traffic advisories in this package are fictional game outputs and have no real-world validity.
 
 ## Package contents
 
 - `GeoFS_ATC_Desk_v4.28.2.user.js` — Tampermonkey userscript.
-- `ai-worker/worker.mjs` — Cloudflare Worker (build 4.28.3).
+- `ai-worker/worker.mjs` — Cloudflare Worker (build 4.28.4).
 - `ai-worker/wrangler.toml` — existing Worker bindings and limits.
 - `tests/userscript-static.test.mjs` — static client checks.
 - `tests/frequency-parser.test.mjs` — one-frequency-per-service and alias tests.
@@ -19,7 +19,8 @@
 
 - Exactly one canonical published frequency per normalized service is shown for each airport.
 - `DIR` is mapped to a distinct `DIRECTOR` service.
-- Tower uses a more permissive GeoFS gameplay fallback when multiplayer data or runway geometry is incomplete. A confirmed aircraft on the runway surface still blocks the simulated operation; nearby traffic produces a caution.
+- Tower treats missing multiplayer data or runway geometry as an internal uncertainty, not a radio-script disclosure. Positive runway-surface occupancy still blocks the operation; nearby traffic may produce a brief caution.
+- Tower recognizes departure-clearance wording as a takeoff request and refuses it while the aircraft is airborne.
 - The AI uses a more cooperative role-play tone: it reuses known context, avoids unnecessary follow-up questions and prefers useful game guidance over blunt refusals.
 - Worker health and request responses include `workerBuild` so outdated Cloudflare deployments can be identified.
 - AI, panel, human-position priority, conversation memory and Worker request flow remain intact.
