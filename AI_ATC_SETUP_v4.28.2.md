@@ -1,8 +1,8 @@
-# GeoFS ATC Desk 4.28.2 · Worker 4.28.3 — installazione e verifica
+# GeoFS ATC Desk 4.28.2 · Worker 4.28.4 — installazione e verifica
 
 **GeoFS Beta 4.0 · AI ATC role-play only**
 
-## Modifiche userscript 4.28.2 e Worker 4.28.3
+## Modifiche userscript 4.28.2 e Worker 4.28.4
 
 - L'elenco delle frequenze mostra **una sola frequenza per servizio** e per aeroporto: una Tower, una Ground, una Approach, una Director, una Departure, una Clearance, una ATIS, ecc.
 - Gli alias sono prima normalizzati (per esempio APP/ARR/APCH → APPROACH; DIR → DIRECTOR; CTR/ACC → CONTROL), poi viene scelta una sola frequenza canonica con ordinamento stabile.
@@ -11,7 +11,7 @@
 - Se i dati disponibili rilevano positivamente un altro aeromobile sulla superficie della pista, l'operazione simulata viene bloccata. Traffico vicino ma non sulla superficie genera un avviso, non un blocco automatico.
 - Restano i controlli su pista non presente in carta e coerenza tra stato a terra/in volo e richiesta.
 - L'AI adotta uno stile di role-play più collaborativo: riutilizza il contesto, evita domande ripetitive e propone indicazioni utili senza trasformare ogni dato facoltativo mancante in un blocco.
-- Il Worker espone `workerBuild: "4.28.3"` su `/health` e nelle risposte AI, per riconoscere una distribuzione Cloudflare non aggiornata.
+- Il Worker espone `workerBuild: "4.28.4"` su `/health` e nelle risposte AI, per riconoscere una distribuzione Cloudflare non aggiornata.
 
 ## 1. Pubblicazione Cloudflare Worker
 
@@ -19,8 +19,8 @@
 2. Apri `ai-worker/worker.mjs`.
 3. Nel repository GitHub sostituisci il file `ai-worker/worker.mjs` con quello del pacchetto.
 4. Esegui il commit sul branch collegato a Cloudflare e attendi il deployment `Success`.
-5. Apri `https://geofs-atc-ai.streamingfidelis.workers.dev/health` e verifica `ok: true`, `privatePanelChannel: true` e `workerBuild: "4.28.3"`.
-   Il valore `workerBuild` deve essere `4.28.3`; se manca o è diverso, il Worker distribuito non è ancora allineato al repository.
+5. Apri `https://geofs-atc-ai.streamingfidelis.workers.dev/health` e verifica `ok: true`, `privatePanelChannel: true` e `workerBuild: "4.28.4"`.
+   Il valore `workerBuild` deve essere `4.28.4`; se manca o è diverso, il Worker distribuito non è ancora allineato al repository.
 
 Mantieni la configurazione precedente: non modificare `wrangler.toml`, binding, secret Gemini o migration Durable Object.
 
@@ -51,16 +51,19 @@ Con un aeroporto caricato e una pista presente in carta, prova dal pannello AI:
 Tower, request landing clearance runway 09L.
 ```
 
-La richiesta deve essere valutata come operazione simulata. Se la geometria pista o lo snapshot multiplayer sono assenti/non aggiornati, l'AI può rispondere in modalità permissiva e deve dichiarare che lo stato della pista non è stato verificato completamente.
+La risposta deve essere radio-style e concisa: una clearance valida non deve contenere etichette come `Permissive GeoFS gameplay mode`, né dettagli tecnici su snapshot, geometria o dati mancanti.
 
-Se lo snapshot disponibile rileva un aeromobile sulla superficie della pista, la richiesta deve invece essere bloccata con un messaggio che identifica il traffico rilevato. Se il traffico è solo vicino alla pista, deve comparire un avviso.
+Se i dati disponibili rilevano positivamente un aeromobile sulla superficie della pista, la richiesta deve essere bloccata indicando il traffico. Se il traffico è solo vicino alla pista, può comparire un breve avviso. Quando i dati sono assenti, non esporre la diagnostica interna nel messaggio al pilota.
 
 Prova anche:
 
 ```text
 Tower, request takeoff clearance runway 09L.
+Tower, request departure clearance runway 27R while already airborne.
 Tower, request line-up runway 09L.
 Tower, request go-around.
+
+La richiesta di departure/takeoff clearance mentre l'aereo è in volo deve essere rifiutata. La stessa richiesta a terra può essere gestita normalmente.
 ```
 
 Usa identificativi pista realmente presenti nella carta dell'aeroporto caricato.
