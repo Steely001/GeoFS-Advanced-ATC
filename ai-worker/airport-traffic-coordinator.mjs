@@ -121,6 +121,7 @@ export class GeoFSAirportTrafficCoordinator {
     const icao = text(input?.icao, 4).toUpperCase();
     const pilotId = text(input?.pilotId, 32);
     const callsign = text(input?.callsign || 'Aircraft', 24);
+    const service = text(input?.service, 20).toUpperCase();
     const intent = text(input?.intent, 24).toLowerCase();
     const heartbeat = input?.heartbeat === true;
     const runway = validRunway(input?.runway);
@@ -176,9 +177,15 @@ export class GeoFSAirportTrafficCoordinator {
           track = Object.values(state.tracks).find(item =>
             item.callsign === active.callsign && Number(item.updatedAt) > Number(active.grantedAt));
         }
+        const runwayRecord = geometry.find(item => Array.isArray(item?.ends)
+          && item.ends.some(end => validRunway(end?.id) === validRunway(activeRunway)));
+        const projection = track && runwayRecord ? runwayProjection(track, runwayRecord) : null;
+        const halfWidthNm = runwayRecord && finite(runwayRecord.widthM) ? Number(runwayRecord.widthM) / 3704 : 0.025;
+        const onActiveRunway = !!projection && projection.t >= -0.015 && projection.t <= 1.015
+          && projection.distanceNm <= Math.max(0.035, halfWidthNm + 0.015);
         const changedPhase = track && Number(track.updatedAt) > Number(active.grantedAt)
           && ((active.kind === 'departure' && track.onGround === false)
-            || (active.kind === 'arrival' && track.onGround === true));
+            || (active.kind === 'arrival' && track.onGround === true && !onActiveRunway));
         if (changedPhase || now > Number(active.expiresAt)) {
           delete state.active[activeRunway];
           if (changedPhase) delete state.requests[active.requestKey];
@@ -257,7 +264,7 @@ export class GeoFSAirportTrafficCoordinator {
       }
 
       const active = runway ? state.active[runway] : null;
-      if (['takeoff', 'line_up', 'landing'].includes(intent)) {
+      if (['takeoff', 'line_up', 'landing'].includes(intent) && service === 'TOWER') {
         if (!['takeoff', 'line_up', 'landing'].includes(intent)) {
           operationAllowed = false;
         } else if (blockReason) {
