@@ -513,7 +513,10 @@ function geoFsSimRunwayReply(payload, intent) {
   const service = payload.service;
   if (intent === 'go_around') {
     if (!['TOWER', 'APPROACH', 'DIRECTOR'].includes(service)) {
-      return { decision: 'respond', reply: 'a go-around is handled by Tower, Approach or Director. Tune the listed service frequency.' };
+      const preferred = ['TOWER', 'APPROACH', 'DIRECTOR'].find(target =>
+        (payload.airport?.frequencies || []).some(item => item.service === target));
+      if (preferred) return geoFsSimHandoffReply(payload, preferred);
+      return { decision: 'respond', reply: `${payload.callsign}, go-around coordination is handled by Tower, Approach or Director.` };
     }
     return { decision: 'respond', reply: `${payload.callsign}, go-around acknowledged. Advise when ready for another approach.` };
   }
