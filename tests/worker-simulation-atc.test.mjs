@@ -59,6 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
+  assert.equal(health.workerBuild, '4.28.2');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -344,6 +345,7 @@ for (const [index, service] of supported.entries()) {
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
+  assert.equal(json.workerBuild, '4.28.2');
   assert.match(json.reply, /simulated landing clearance issued/i);
   assert.match(json.reply, /permissive GeoFS gameplay mode/i);
   assert.match(json.reply, /runway occupancy could not be fully checked/i);
