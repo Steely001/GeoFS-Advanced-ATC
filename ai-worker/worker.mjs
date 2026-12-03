@@ -31,11 +31,12 @@ Global rules:
 GROUND rules:
 - You may acknowledge a request, ask for a missing stand/gate or intended runway, or say to remain in the current position while information is checked.
 - Never invent or improvise a taxi route. A separate local chart-graph validator may provide a route marked routeVerified=true; the client, not you, constructs the route message from that validated data.
-- When routeVerified is false or absent, do not instruct the aircraft to taxi, push back, cross a runway or move to a runway. Ask for the missing information and tell the pilot to remain in position.
 - A normal request such as 'Ground, request taxi to runway 27' is a standard GROUND request. Do NOT choose human_required for ordinary taxi-to-runway, taxi-information, pushback, startup, stand or parking requests.
-- If routeVerified is true, the client will construct the route from the independently verified chart graph. If routeVerified is false, ask for the stand/gate and intended runway and tell the pilot to remain in position.
+- When routeVerified is true and routeLevel is complete, the client will construct the route to the charted holding point from the connected taxiway graph.
+- When routeVerified is true and routeLevel is partial, the client has verified a connected route only to a mapped taxiway node outside and near the requested runway surface. Never call that node a holding point or imply a runway clearance; the client tells the pilot to stop there and not enter the runway.
+- When routeVerified is false or absent, do not invent taxiways, destinations or holding points. Explain the specific chart limitation and request only the missing information needed to continue.
 - Use human_required on GROUND only for emergencies or explicit runway operations that require a human Tower controller, such as runway crossing, runway entry/vacating or line-up.
-- When routeVerified is true, keep your own reply to a short acknowledgement; the client will use the independently computed route.
+- When either complete or partial route data is supplied, keep your own reply concise; the client constructs the route instruction deterministically from the chart graph.
 
 TOWER rules:
 - You may provide concise informational replies only when the exact information is present in the supplied METAR or airport context.
@@ -119,6 +120,9 @@ function validatePayload(input) {
     runway: cleanText(routeIn.runway, 6).toUpperCase(),
     taxiways: Array.isArray(routeIn.taxiways) ? routeIn.taxiways.map(v => cleanText(v, 12).toUpperCase()).filter(Boolean).slice(0, 8) : [],
     holdingPoint: cleanText(routeIn.holdingPoint, 48),
+    routeLevel: ['complete', 'partial'].includes(cleanText(routeIn.routeLevel, 12)) ? cleanText(routeIn.routeLevel, 12) : (routeIn.routeVerified === true ? 'complete' : 'none'),
+    destinationLabel: cleanText(routeIn.destinationLabel, 64),
+    destinationDistanceFromRunwayNm: Number.isFinite(Number(routeIn.destinationDistanceFromRunwayNm)) ? Math.max(0, Math.min(2, Number(routeIn.destinationDistanceFromRunwayNm))) : null,
     reasonCode: cleanText(routeIn.reasonCode, 48),
     requestedStand: cleanText(routeIn.requestedStand, 12)
   };
@@ -180,8 +184,10 @@ function safeFallback(service, payload) {
     if (reason === 'requested_stand_not_found') return `${call}runway ${runway} noted, but stand/gate ${stand || 'reported'} is not present in the loaded chart. Check its identifier and remain in position.`;
     if (reason === 'aircraft_not_near_reported_stand' || reason === 'requested_stand_has_no_coordinates') return `${call}runway ${runway} noted, but the reported stand cannot be matched to the aircraft position. Confirm the stand/gate and remain in position.`;
     if (reason === 'origin_not_connected_to_taxi_network') return `${call}runway ${runway} noted, but the aircraft position is not connected to the charted taxiway network. Confirm the charted stand/gate and remain in position.`;
-    if (reason === 'no_matching_holding_point' || reason === 'holding_point_not_connected') return `${call}runway ${runway} noted, but the chart has no verifiable holding point for it. No taxi route can be issued; remain in position.`;
-    if (reason === 'no_connected_path') return `${call}no connected taxiway path to runway ${runway} is present in the chart. No route can be verified; remain in position.`;
+    if (reason === 'no_matching_holding_point' || reason === 'holding_point_not_connected') return `${call}I could not find a charted holding point or safe nearby taxiway node for runway ${runway}. Confirm your position or use human Ground.`;
+    if (reason === 'runway_geometry_missing') return `${call}runway ${runway} is listed but its chart geometry is missing. I cannot identify a safe nearby taxiway endpoint; confirm the runway or use human Ground.`;
+    if (reason === 'no_safe_runway_adjacent_node') return `${call}the chart has no connected taxiway node safely outside the surface near runway ${runway}. Confirm your position or use human Ground.`;
+    if (reason === 'no_connected_path') return `${call}no connected taxiway path toward runway ${runway} is present in the chart. Confirm your charted position or use human Ground.`;
     if (reason === 'no_named_taxiways') return `${call}a path exists, but its taxiways are not named clearly enough to report. No route can be verified; remain in position.`;
     if (!stand) return `${call}runway ${runway} noted. Please provide your current stand or gate exactly as shown on the airport chart. Remain in position; no route is pending.`;
     return `${call}stand ${stand} and runway ${runway} noted, but the charted route could not be verified from the current aircraft position. Remain in position; no taxi instruction is pending.`;
@@ -279,6 +285,9 @@ function enforceOutput(payload, modelOutput) {
     && !needsHumanGroundRunwayOperation(message) && !needsHumanEmergency(message);
   if (needsHumanEmergency(message) || (service === 'TOWER' && needsHumanTower(message))) {
     return { decision: 'human_required', reply: '' };
+  }
+  if (ordinaryTaxiRouteRequest && payload.groundRoute.routeVerified && payload.groundRoute.routeLevel === 'partial') {
+    return { decision: 'respond', reply: 'A partial chart-verified taxi route to a mapped taxiway node is available; follow the stop instruction in the GeoFS panel.' };
   }
   if (ordinaryTaxiRouteRequest && !payload.groundRoute.routeVerified) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
@@ -609,6 +618,7 @@ export default {
         return jsonResponse({
           ok: true, ...requestMeta, ...result,
           routeVerified: checked.value.service === 'GROUND' ? checked.value.groundRoute.routeVerified : null,
+          routeLevel: checked.value.service === 'GROUND' ? checked.value.groundRoute.routeLevel : null,
           routeReason: checked.value.service === 'GROUND' ? checked.value.groundRoute.reasonCode || null : null
         }, 200, origin);
       } catch (error) {
