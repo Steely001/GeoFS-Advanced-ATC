@@ -605,6 +605,7 @@ async function updateAirportTrafficCoordinator(env, payload, intent = '', heartb
         icao: payload.icao,
         pilotId: payload.pilotId,
         callsign: payload.callsign,
+        service: payload.service,
         intent,
         heartbeat,
         runway: parseRequestedRunway(payload.pilotMessage),
