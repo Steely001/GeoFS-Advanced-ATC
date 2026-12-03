@@ -266,6 +266,20 @@ export class GeoFSAirportTrafficCoordinator {
         .map((item, index) => ({
           position: index + 1, callsign: item.callsign, kind: item.kind, requestedAt: item.requestedAt
         })) : [];
+      const groupedSequences = new Map();
+      for (const item of Object.values(state.requests)) {
+        if (!groupedSequences.has(item.runway)) groupedSequences.set(item.runway, []);
+        groupedSequences.get(item.runway).push(item);
+      }
+      const sequences = [...groupedSequences.entries()].map(([sequenceRunway, items]) => {
+        items.sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt));
+        return {
+          runway: sequenceRunway,
+          departure: items.filter(item => item.kind === 'departure').length,
+          arrival: items.filter(item => item.kind === 'arrival').length,
+          next: items.slice(0, 3).map(item => ({ callsign: item.callsign, kind: item.kind }))
+        };
+      }).slice(0, 8);
 
       const allKeys = Object.keys(state.tracks);
       if (allKeys.length > MAX_TRACKS) {
@@ -275,7 +289,7 @@ export class GeoFSAirportTrafficCoordinator {
       await txn.put('airport-traffic-state', state);
       return {
         ok: true, available: true, icao, trafficAvailable: snapshotFresh,
-        queueKind, queuePosition, queueLength, queue,
+        queueKind, queuePosition, queueLength, queue, sequences,
         operationAllowed, blockReason, runwayOccupiedBy,
         activeOperation: active ? { callsign: active.callsign, kind: active.kind } : null,
         conflicts: conflicts.slice(0, 3),
