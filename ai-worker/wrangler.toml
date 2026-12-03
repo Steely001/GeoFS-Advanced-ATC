@@ -26,3 +26,12 @@ class_name = "GeoFSAiPrivateChannel"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["GeoFSAiPrivateChannel"]
+
+# Shared FIFO departure/arrival sequencing, game traffic alerts and runway locks.
+[[durable_objects.bindings]]
+name = "AIRPORT_TRAFFIC_COORDINATOR"
+class_name = "GeoFSAirportTrafficCoordinator"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["GeoFSAirportTrafficCoordinator"]
