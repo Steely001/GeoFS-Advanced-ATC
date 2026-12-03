@@ -26,7 +26,7 @@ async function call(coordinator, input) {
 
 function base(pilotId, callsign, intent, runway = '09L') {
   return {
-    icao: 'KSEA', pilotId, callsign, intent, runway,
+    icao: 'KSEA', pilotId, callsign, service: 'TOWER', intent, runway,
     aircraft: {
       lat: 47.45, lon: -122.30, altitudeFt: 0,
       speedKnots: 0, heading: 90, onGround: true
@@ -138,6 +138,36 @@ function base(pilotId, callsign, intent, runway = '09L') {
   assert.equal(result.conflicts.length, 0);
   assert.equal(result.runwayOccupiedBy, '');
   assert.equal(result.operationAllowed, true);
+}
+
+
+// An arrival keeps the runway slot after touchdown until its own track vacates the runway.
+{
+  const coordinator = createCoordinator();
+  const arrival = base('pilot-arrival', 'ARR009', 'landing');
+  arrival.aircraft.onGround = false;
+  arrival.aircraft.altitudeFt = 1500;
+  arrival.aircraft.speedKnots = 90;
+  const cleared = await call(coordinator, arrival);
+  assert.equal(cleared.operationAllowed, true);
+
+  const touchdown = base('pilot-arrival', 'ARR009', '');
+  touchdown.aircraft.onGround = true;
+  touchdown.aircraft.altitudeFt = 0;
+  touchdown.aircraft.speedKnots = 30;
+  const onRunway = await call(coordinator, touchdown);
+  assert.equal(onRunway.activeOperation.callsign, 'ARR009');
+  assert.equal(onRunway.queueLength, 1);
+
+  const vacated = base('pilot-arrival', 'ARR009', '');
+  vacated.aircraft.onGround = true;
+  vacated.aircraft.lat = 47.451;
+  vacated.aircraft.lon = -122.30;
+  vacated.aircraft.altitudeFt = 0;
+  vacated.aircraft.speedKnots = 8;
+  const clear = await call(coordinator, vacated);
+  assert.equal(clear.activeOperation, null);
+  assert.equal(clear.queueLength, 0);
 }
 
 console.log('PASS: airport FIFO sequencing, shared runway slot, phase-change release, runway occupancy, game conflict alerts and stale snapshot handling.');
