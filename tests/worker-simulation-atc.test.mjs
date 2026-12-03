@@ -527,7 +527,7 @@ for (const [index, pilotMessage] of [
   assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
 
-// A takeoff operation is a Tower role in the GeoFS simulation, not Ground.
+// A takeoff request made on Ground returns a structured handoff to the published Tower channel.
 {
   const { status, json } = await call('/v1/request', {
     requestId: 'sim-ground-takeoff-role', icao: 'KSEA', airportName: 'Seattle Tacoma',
@@ -536,12 +536,17 @@ for (const [index, pilotMessage] of [
     pilotMessage: 'Ground, request takeoff clearance runway 09L.', conversation: [],
     aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 0, speedKnots: 0, heading: 90, onGround: true },
     distanceFromAirportNm: 1,
-    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L'], taxiways: [], gates: [], holdingPoints: [], metar: '' },
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L'], taxiways: [], gates: [], holdingPoints: [], metar: '', frequencies: [
+      { service: 'GROUND', frequency: '121.900', description: 'Ground' },
+      { service: 'TOWER', frequency: '118.700', description: 'Tower' }
+    ] },
     trafficSnapshot: { available: true, observedAt: Date.now(), players: [] },
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /belongs to TOWER/i);
+  assert.equal(json.workerBuild, '4.28.5');
+  assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
+  assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
 }
 
