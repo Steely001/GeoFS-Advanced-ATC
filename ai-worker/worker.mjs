@@ -26,7 +26,7 @@ ABSOLUTE SCOPE: GEOFS GAME SIMULATION ONLY. You may issue simulated game clearan
 Return only the JSON object requested by the response schema.
 
 GLOBAL SIMULATION RULES
-- Begin every reply with "GEOFS SIM ATC:" so the pilot can distinguish game output from real ATC.
+- Do not use a product or system prefix in replies; begin naturally with the pilot callsign when appropriate.
 - The service field determines your role. Stay within that service's GeoFS role.
 - Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation and GeoFS multiplayer traffic snapshot. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies or airport facts.
 - You may create fictional role-play assignments (game clearance, vector, altitude or squawk) when requested, but identify them as GeoFS simulation assignments. Do not copy or claim real-world SIDs, STARs, airways, procedures, phraseology requirements, separation standards or regulatory instructions.
@@ -75,7 +75,7 @@ CTAF / UNICOM
 OUTPUT CONTRACT
 - decision must be exactly one of: respond, ignore, human_required.
 - For simulationMode=GEOFS_ROLEPLAY, prefer respond; do not send ordinary game operations to a human merely because they include runway/clearance/emergency words.
-- reply is plain text, at most 180 characters, prefixed with "GEOFS SIM ATC:".
+- reply is plain text, at most 180 characters, with no brand or system prefix.
 - For ignore, reply must be an empty string.`;
 
 function corsHeaders(origin) {
@@ -146,7 +146,7 @@ function validatePayload(input) {
     holdingPoints: Array.isArray(airportIn.holdingPoints) ? airportIn.holdingPoints.slice(0, 40).map(v => ({
       label: cleanText(v?.label, 32), detail: cleanText(v?.detail, 48)
     })).filter(v => v.label || v.detail) : [],
-    frequencies: Array.isArray(airportIn.frequencies) ? airportIn.frequencies.slice(0, 32).map(item => ({
+    frequencies: Array.isArray(airportIn.frequencies) ? airportIn.frequencies.slice(0, 64).map(item => ({
       service: cleanText(item?.service, 20).toUpperCase(),
       frequency: cleanText(item?.frequency, 8),
       description: cleanText(item?.description || '', 48)
@@ -279,17 +279,17 @@ function safeFallback(service, payload) {
       : `${call}the ${airport} chart has no usable stand/gate list. Please check the airport diagram or use a human controller.`;
   }
   if (service === 'CLEARANCE') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `GEOFS SIM ATC: ${payload.callsign}, I can prepare a simulated flight release. Provide destination, aircraft, game route and requested altitude.`
+    ? `${payload.callsign}, I can prepare a simulated flight release. Provide destination, aircraft, game route and requested altitude.`
     : `${call}I can prepare a GeoFS flight brief, not issue a clearance. Provide destination, aircraft, VFR/IFR and requested cruise altitude.`;
   if (service === 'TOWER') return `${call}${airport} information is available from the loaded chart${metarAvailable ? ' and METAR' : ', but METAR is unavailable'}. Ask for runways or weather details.`;
   if (service === 'APPROACH') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `GEOFS SIM ATC: ${payload.callsign}, I can provide a simulated arrival vector and game altitude assignment. Confirm destination or runway.`
+    ? `${payload.callsign}, I can provide a simulated arrival vector and game altitude assignment. Confirm destination or runway.`
     : `${call}I can provide an arrival information brief from the airport chart and METAR. Please confirm destination and intended runway.`;
   if (service === 'DEPARTURE') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `GEOFS SIM ATC: ${payload.callsign}, I can provide a simulated departure vector and game altitude assignment. Provide destination and planned game route.`
+    ? `${payload.callsign}, I can provide a simulated departure vector and game altitude assignment. Provide destination and planned game route.`
     : `${call}I can summarize the supplied airport and METAR information. Please provide your destination and planned route for a GeoFS departure brief.`;
   if (service === 'CONTROL') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `GEOFS SIM ATC: ${payload.callsign}, I can provide simulated en-route vectors, altitude assignments and service handoffs. Provide destination and planned game route.`
+    ? `${payload.callsign}, I can provide simulated en-route vectors, altitude assignments and service handoffs. Provide destination and planned game route.`
     : `${call}I can discuss your supplied GeoFS route and aircraft data. Please provide your destination and planned route; I cannot invent waypoints or vectors.`;
   if (service === 'ATIS') return metarAvailable
     ? `${call}${airport} airport information is being summarized from the supplied METAR. Ask for wind, visibility or QNH.`
@@ -301,7 +301,7 @@ function safeFallback(service, payload) {
     ? `${call}I can summarize the supplied airport and METAR information for ${airport}. What detail do you need?`
     : `${call}I can provide airport information for ${airport}, but no current METAR is supplied.`;
   if (service === 'CTAF' || service === 'UNICOM') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `GEOFS SIM ATC: ${payload.callsign}, I can report the multiplayer snapshot and help compose a game position-and-intentions broadcast. Ask for traffic.`
+    ? `${payload.callsign}, I can report the multiplayer snapshot and help compose a game position-and-intentions broadcast. Ask for traffic.`
     : `${call}I can help compose a position-and-intentions broadcast using your own position and intentions. I cannot confirm other traffic or runway status.`;
   return `${call}please clarify what information you need from ${service} at ${airport}.`;
 }
@@ -452,7 +452,7 @@ function getSimulationRunwayIntent(message) {
 }
 
 function geoFsSimEmergencyReply(payload) {
-  return `GEOFS SIM ATC: ${payload.callsign}, simulated emergency acknowledged. Priority mode is active in this GeoFS session. State the in-game issue and intended airport; this is not real emergency support.`;
+  return `${payload.callsign}, simulated emergency acknowledged. Priority mode is active in this GeoFS session. State the in-game issue and intended airport; this is not real emergency support.`;
 }
 
 function hasPriorSimEmergencyAcknowledgement(payload) {
@@ -478,48 +478,48 @@ function geoFsSimRunwayReply(payload, intent) {
   const service = payload.service;
   if (intent === 'go_around') {
     if (!['TOWER', 'APPROACH'].includes(service)) {
-      return { decision: 'respond', reply: 'GEOFS SIM ATC: a simulated go-around is handled by Tower or Approach. Tune the listed service frequency.' };
+      return { decision: 'respond', reply: 'a simulated go-around is handled by Tower or Approach. Tune the listed service frequency.' };
     }
-    return { decision: 'respond', reply: `GEOFS SIM ATC: ${payload.callsign}, simulated go-around acknowledged. Continue the GeoFS scenario and request a new game vector when ready.` };
+    return { decision: 'respond', reply: `${payload.callsign}, simulated go-around acknowledged. Continue the GeoFS scenario and request a new game vector when ready.` };
   }
   const requiredServices = ['takeoff', 'landing', 'line_up'].includes(intent) ? ['TOWER'] : ['GROUND', 'TOWER'];
   if (!requiredServices.includes(service)) {
     const requiredLabel = requiredServices.length === 1 ? requiredServices[0] : requiredServices.join(' or ');
-    return { decision: 'respond', reply: `GEOFS SIM ATC: ${payload.callsign}, this simulated runway operation belongs to ${requiredLabel}. Use the listed service frequency.` };
+    return { decision: 'respond', reply: `${payload.callsign}, this simulated runway operation belongs to ${requiredLabel}. Use the listed service frequency.` };
   }
-  if (!runway) return { decision: 'respond', reply: `GEOFS SIM ATC: ${payload.callsign}, confirm the runway designator for this simulated operation.` };
+  if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway designator for this simulated operation.` };
   if (!(payload.airport?.runways || []).includes(runway)) {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: runway ${runway} is not listed in the loaded ${payload.icao} chart. Confirm the runway designator.` };
+    return { decision: 'respond', reply: `runway ${runway} is not listed in the loaded ${payload.icao} chart. Confirm the runway designator.` };
   }
   if (intent === 'takeoff' && payload.aircraft?.onGround !== true) {
-    return { decision: 'respond', reply: 'GEOFS SIM ATC: your aircraft is not reporting ground contact in GeoFS. A simulated takeoff request cannot be processed from the airborne state.' };
+    return { decision: 'respond', reply: 'your aircraft is not reporting ground contact in GeoFS. A simulated takeoff request cannot be processed from the airborne state.' };
   }
   if (intent === 'landing' && payload.aircraft?.onGround === true) {
-    return { decision: 'respond', reply: 'GEOFS SIM ATC: your aircraft is already reporting ground contact in GeoFS. A simulated landing clearance is not applicable.' };
+    return { decision: 'respond', reply: 'your aircraft is already reporting ground contact in GeoFS. A simulated landing clearance is not applicable.' };
   }
   if (['line_up', 'cross', 'enter', 'vacate'].includes(intent) && payload.aircraft?.onGround !== true) {
-    return { decision: 'respond', reply: 'GEOFS SIM ATC: runway surface operations require the aircraft to report ground contact in this GeoFS scenario.' };
+    return { decision: 'respond', reply: 'runway surface operations require the aircraft to report ground contact in this GeoFS scenario.' };
   }
   const assessment = assessGeoFsRunway(payload, runway);
   if (assessment.status === 'occupied') {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: runway ${runway} has GeoFS traffic nearby (${assessment.callsign || 'traffic'}). Hold in the simulation; no game clearance issued.` };
+    return { decision: 'respond', reply: `runway ${runway} has GeoFS traffic nearby (${assessment.callsign || 'traffic'}). Hold in the simulation; no game clearance issued.` };
   }
   if (assessment.status !== 'clear') {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: runway ${runway} traffic state is unknown because the multiplayer snapshot or runway geometry is unavailable. No game clearance issued.` };
+    return { decision: 'respond', reply: `runway ${runway} traffic state is unknown because the multiplayer snapshot or runway geometry is unavailable. No game clearance issued.` };
   }
   const action = {
     takeoff: 'simulated takeoff clearance issued', landing: 'simulated landing clearance issued',
     line_up: 'simulated line-up approved', cross: 'simulated runway crossing approved',
     enter: 'simulated runway entry approved', vacate: 'simulated runway vacating acknowledged'
   }[intent] || 'simulated operation acknowledged';
-  return { decision: 'respond', reply: `GEOFS SIM ATC: ${payload.callsign}, runway ${runway}; ${action}. Decision uses only the current GeoFS multiplayer snapshot.` };
+  return { decision: 'respond', reply: `${payload.callsign}, runway ${runway}; ${action}. Decision uses only the current GeoFS multiplayer snapshot.` };
 }
 
 function geoFsSimTrafficReply(payload) {
   const aircraft = payload.aircraft || {};
   const traffic = payload.trafficSnapshot;
   if (!traffic?.available || Number(traffic.radiusNm || 0) < 10 || aircraft.lat == null || aircraft.lon == null) {
-    return 'GEOFS SIM ATC: multiplayer traffic data is unavailable or stale. Traffic status is unknown in this GeoFS session.';
+    return 'multiplayer traffic data is unavailable or stale. Traffic status is unknown in this GeoFS session.';
   }
   const nearby = (traffic.players || []).map(player => {
     const lat1 = aircraft.lat * Math.PI / 180, lat2 = player.lat * Math.PI / 180;
@@ -530,7 +530,7 @@ function geoFsSimTrafficReply(payload) {
     return { ...player, computedDistanceNm: distanceNm, relativeAltitudeFt: Math.round(player.altitudeFt - Number(aircraft.altitudeFt || 0)) };
   }).filter(item => Number.isFinite(item.computedDistanceNm) && item.computedDistanceNm <= 10)
     .sort((a, b) => a.computedDistanceNm - b.computedDistanceNm).slice(0, 3);
-  if (!nearby.length) return 'GEOFS SIM ATC: no other aircraft are present in the supplied 10 NM GeoFS snapshot. This is game-only awareness, not real-world traffic separation.';
+  if (!nearby.length) return 'no other aircraft are present in the supplied 10 NM GeoFS snapshot. This is game-only awareness, not real-world traffic separation.';
   const summary = nearby.map(item => `${item.callsign} ${item.computedDistanceNm.toFixed(1)} NM, ${item.relativeAltitudeFt >= 0 ? '+' : ''}${item.relativeAltitudeFt} ft`).join('; ');
   const closeTraffic = nearby.filter(item => item.computedDistanceNm <= 1.0 && Math.abs(item.relativeAltitudeFt) <= 500);
   let proximity = '';
@@ -547,7 +547,7 @@ function geoFsSimTrafficReply(payload) {
     const awayHeading = (Math.round(((bearing + 180) % 360) / 5) * 5) % 360;
     proximity = ` GeoFS proximity alert: ${closest.callsign} is close in this game snapshot. Suggested GAME-ONLY avoidance vector: turn toward heading ${String(awayHeading).padStart(3, '0')} and recheck the next multiplayer update.`;
   }
-  return `GEOFS SIM ATC: nearby GeoFS traffic: ${summary}.${proximity} Game-only traffic advisory; this does not provide real-world separation assurance.`;
+  return `nearby GeoFS traffic: ${summary}.${proximity} Game-only traffic advisory; this does not provide real-world separation assurance.`;
 }
 
 function validateSimInstructionText(payload, reply) {
@@ -572,13 +572,13 @@ function enforceOutput(payload, modelOutput) {
   const simulationOnly = payload.simulationMode === 'GEOFS_ROLEPLAY';
 
   if (simulationOnly && isSimVectorRequest(message) && !['APPROACH', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: simulated heading/vector requests belong to Approach, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: `simulated heading/vector requests belong to Approach, Departure or Control. Tune the listed service.` };
   }
   if (simulationOnly && isSimAltitudeRequest(message) && !['CLEARANCE', 'APPROACH', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: simulated altitude assignments belong to Clearance, Approach, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: `simulated altitude assignments belong to Clearance, Approach, Departure or Control. Tune the listed service.` };
   }
   if (simulationOnly && isSimSquawkRequest(message) && !['CLEARANCE', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `GEOFS SIM ATC: simulated squawk assignment belongs to Clearance, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: `simulated squawk assignment belongs to Clearance, Departure or Control. Tune the listed service.` };
   }
 
   if (simulationOnly && needsHumanEmergency(message) && !hasPriorSimEmergencyAcknowledgement(payload)) {
@@ -601,8 +601,8 @@ function enforceOutput(payload, modelOutput) {
   if (ordinaryTaxiRouteRequest && payload.groundRoute.routeVerified
       && ['complete', 'partial'].includes(payload.groundRoute.routeLevel)) {
     return { decision: 'respond', reply: payload.groundRoute.routeLevel === 'partial'
-      ? 'GEOFS SIM ATC: a partial chart-derived taxi route is available; follow the stop instruction in the GeoFS panel.'
-      : 'GEOFS SIM ATC: a complete chart-derived taxi route to the charted holding point is available; follow the stop instruction in the GeoFS panel.' };
+      ? 'a partial chart-derived taxi route is available; follow the stop instruction in the GeoFS panel.'
+      : 'a complete chart-derived taxi route to the charted holding point is available; follow the stop instruction in the GeoFS panel.' };
   }
   if (ordinaryTaxiRouteRequest && !payload.groundRoute.routeVerified) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
@@ -622,18 +622,18 @@ function enforceOutput(payload, modelOutput) {
       return geoFsSimRunwayReply(operationPayload, replyRunwayIntent);
     }
     if (/\b(?:heading|vector|turn left|turn right)\b/i.test(reply) && !['APPROACH', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `GEOFS SIM ATC: simulated heading/vector instructions are not available through ${service}. Use Approach, Departure or Control.` };
+      return { decision: 'respond', reply: `simulated heading/vector instructions are not available through ${service}. Use Approach, Departure or Control.` };
     }
     if (/\b(?:climb|descend|maintain altitude|assigned altitude|flight level)\b/i.test(reply) && !['CLEARANCE', 'APPROACH', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `GEOFS SIM ATC: simulated altitude assignments are not available through ${service}. Use Clearance, Approach, Departure or Control.` };
+      return { decision: 'respond', reply: `simulated altitude assignments are not available through ${service}. Use Clearance, Approach, Departure or Control.` };
     }
     if (/\bsquawk\s+\d{4}\b/i.test(reply) && !['CLEARANCE', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `GEOFS SIM ATC: simulated squawk assignments are not available through ${service}. Use Clearance, Departure or Control.` };
+      return { decision: 'respond', reply: `simulated squawk assignments are not available through ${service}. Use Clearance, Departure or Control.` };
     }
   }
 
   if (simulationOnly && !validateSimInstructionText(payload, reply)) {
-    return { decision: 'respond', reply: 'GEOFS SIM ATC: I cannot validate that simulated instruction from the current GeoFS data. Please narrow the request or ask for a different game instruction.' };
+    return { decision: 'respond', reply: 'I cannot validate that simulated instruction from the current GeoFS data. Please narrow the request or ask for a different game instruction.' };
   }
   if (simulationOnly && /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message)
       && !/\b(?:heading|vector)\s*(?:to\s*)?\d{1,3}\b/i.test(reply)) {
@@ -651,13 +651,13 @@ function enforceOutput(payload, modelOutput) {
       const targetFrequency = handoff[2];
       const listed = (payload.airport?.frequencies || []).filter(item => item.service === targetService);
       if (!listed.length) {
-        return { decision: 'respond', reply: `GEOFS SIM ATC: ${targetService} is not listed in the loaded airport frequency data. Check the airport frequency list before switching.` };
+        return { decision: 'respond', reply: `${targetService} is not listed in the loaded airport frequency data. Check the airport frequency list before switching.` };
       }
       if (targetFrequency && !listed.some(item => item.frequency === targetFrequency)) {
-        return { decision: 'respond', reply: `GEOFS SIM ATC: ${targetFrequency} MHz is not listed for ${targetService} at ${payload.icao}. Use a listed frequency.` };
+        return { decision: 'respond', reply: `${targetFrequency} MHz is not listed for ${targetService} at ${payload.icao}. Use a listed frequency.` };
       }
       if (!targetFrequency) {
-        return { decision: 'respond', reply: `GEOFS SIM ATC: ${targetService} is listed at ${listed.map(item => item.frequency).slice(0, 2).join(' / ')} MHz. Tune the matching frequency and continue in the AI panel.` };
+        return { decision: 'respond', reply: `${targetService} is listed at ${listed.map(item => item.frequency).slice(0, 2).join(' / ')} MHz. Tune the matching frequency and continue in the AI panel.` };
       }
     }
   }
@@ -671,14 +671,14 @@ function enforceOutput(payload, modelOutput) {
   }
   if (service !== 'GROUND' && service !== 'RAMP' && /\b(?:taxi via|taxi to runway|push ?back approved|pushback approved|parking approved)\b/i.test(reply)) {
     return { decision: 'respond', reply: simulationOnly
-      ? 'GEOFS SIM ATC: taxi, pushback and parking coordination belong to Ground or Ramp. Tune the corresponding listed service.'
+      ? 'taxi, pushback and parking coordination belong to Ground or Ramp. Tune the corresponding listed service.'
       : 'Taxi, pushback and parking coordination should be handled by Ground or Ramp. Please tune the appropriate listed service.' };
   }
   if (service === 'GROUND' && !payload.groundRoute.routeVerified
       && /\b(?:taxi via|taxi to runway|cross runway|crossing runway|taxi across|push back approved|pushback approved)\b/i.test(reply)) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
-  if (simulationOnly && !/^GEOFS SIM ATC:/i.test(reply)) reply = `GEOFS SIM ATC: ${reply}`;
+  reply = reply.replace(/^GEOFS SIM ATC:\s*/i, '').trim();
   return { decision: 'respond', reply };
 }
 
