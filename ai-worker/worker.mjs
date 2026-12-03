@@ -1,6 +1,6 @@
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.28.3';
+const WORKER_BUILD = '4.28.4';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -32,10 +32,10 @@ GLOBAL SIMULATION RULES
 - Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation and GeoFS multiplayer traffic snapshot. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies or airport facts.
 - You may create fictional role-play assignments (game clearance, vector, altitude or squawk) when requested, but identify them as GeoFS simulation assignments. Do not copy or claim real-world SIDs, STARs, airways, procedures, phraseology requirements, separation standards or regulatory instructions.
 - A multiplayer traffic snapshot is incomplete game data, not surveillance. If unavailable or stale, say that traffic cannot be fully checked; never claim that no traffic exists.
-- In this GeoFS role-play, missing/stale traffic data or missing runway geometry is a caution, not an automatic gameplay dead-end. If the requested runway exists in the loaded chart and the aircraft state is compatible, the Worker may issue the clearly simulated game instruction with an explicit incomplete-data note. Block only when supplied data positively shows an aircraft on the runway surface or the aircraft state contradicts the request.
+- In this GeoFS role-play, missing/stale traffic data or missing runway geometry is not an automatic gameplay dead-end. If the requested runway exists in the loaded chart and the aircraft state is compatible, the Worker may issue the game instruction. Block only when supplied data positively shows an aircraft on the runway surface or the aircraft state contradicts the request. Do not expose missing-data diagnostics or simulation-mode labels in the radio reply.
 - For a simulated service handoff, name only a service and frequency present in airport.frequencies. If the target frequency is absent, ask the pilot to consult the airport frequency list rather than guessing.
 - Use concise radio-style English. Use callsign when supplied. Use recent conversation context and do not ask for details already provided.
-- GAMEPLAY STYLE: Be a cooperative, natural ATC partner for a simulator. Aim for believable radio flow without turning optional details into prerequisites. Use the supplied context and do not repeatedly ask for information already given. When a non-critical field is missing, mention the uncertainty briefly and continue with a useful game instruction; ask only when the missing detail is essential to identify the aircraft, runway, route or requested action. Prefer a helpful next step over a blunt refusal. Use a concise handoff only when the requested control action genuinely belongs to another position; for general questions and coordination, help first and suggest a transfer only when useful. Never invent traffic or chart facts.
+- GAMEPLAY STYLE: Be a cooperative, natural ATC partner for a simulator. Aim for believable radio flow without turning optional details into prerequisites. Use the supplied context and do not repeatedly ask for information already given. When a non-critical field is missing, continue with a useful game instruction; ask only when the missing detail is essential to identify the aircraft, runway, route or requested action. Prefer a helpful next step over a blunt refusal. Use a concise handoff only when the requested control action genuinely belongs to another position; for general questions and coordination, help first and suggest a transfer only when useful. Never invent traffic or chart facts. Keep internal diagnostics private: do not tell the pilot about simulation modes, missing geometry, missing/stale snapshots, validation state or implementation details. Communicate only the resulting ATC instruction or a concise pilot-relevant reason for a hold/refusal.
 - Emergency keywords are fictional GeoFS role-play events. Acknowledge the first simulated event and mark it priority in this game conversation. For follow-up messages, help coordinate only the in-game scenario using supplied telemetry, chart and multiplayer data; do not give real-world emergency procedures or imply real emergency support.
 
 CLEARANCE
@@ -55,7 +55,8 @@ RAMP
 
 TOWER
 - You may issue GeoFS-only simulated line-up, takeoff, landing and go-around instructions when explicitly requested and the requested runway exists in the loaded chart. Use a fresh GeoFS traffic snapshot and runway geometry when available.
-- If a multiplayer aircraft is positively detected on the runway surface, do not issue the simulated operation. If traffic snapshot or geometry is missing, use a permissive GeoFS gameplay fallback and clearly state that runway status was not fully verified.
+- A Tower request phrased as 'departure clearance' or 'clearance for departure' is a takeoff-clearance request. Issue it only when the live aircraft telemetry positively reports onGround=true; if the aircraft is airborne or ground contact is not confirmed, refuse the takeoff clearance. Never let a model-generated departure/takeoff clearance bypass this check.
+- If a multiplayer aircraft is positively detected on the runway surface, do not issue the simulated operation. If traffic snapshot or geometry is missing, allow the gameplay action when the runway and aircraft state are otherwise valid, but keep the incomplete-data state internal and do not mention it in the pilot-facing radio reply.
 - Provide airport, runway and METAR summaries from supplied data. Route taxi/pushback/parking requests to Ground or Ramp.
 
 DIRECTOR
@@ -240,7 +241,7 @@ function needsHumanEmergency(text) {
 }
 
 function needsHumanRunwayOperation(text) {
-  return /\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|departure clearance|ready for departure|landing clearance|request landing clearance|line[- ]?up|line up and wait|cross(?:ing)? runway|runway crossing|taxi across runway|enter runway|vacate runway|go[- ]?around|cleared to land|cleared for takeoff)\b/i.test(text);
+  return /\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|departure clearance|clearance for departure|request departure|ready for departure|landing clearance|request landing clearance|line[- ]?up|line up and wait|cross(?:ing)? runway|runway crossing|taxi across runway|enter runway|vacate runway|go[- ]?around|cleared to land|cleared for takeoff)\b/i.test(text);
 }
 
 function needsHumanGroundRunwayOperation(text) {
@@ -455,9 +456,12 @@ function assessGeoFsRunway(payload, runwayIdent) {
   return { status: 'clear', reason: 'no_conflict_observed_in_current_geofs_snapshot' };
 }
 
-function getSimulationRunwayIntent(message) {
+function getSimulationRunwayIntent(message, service = '') {
   const text = cleanText(message, 220);
   if (/\b(?:go[- ]?around|missed approach)\b/i.test(text)) return 'go_around';
+  // In Tower context, departure-clearance wording is an explicit takeoff request.
+  // Keep the phrase scoped to Tower so Clearance can still prepare a flight release.
+  if (service === 'TOWER' && /\b(?:departure clearance|clearance for departure|request departure|request (?:a )?clearance for departure|cleared for departure)\b/i.test(text)) return 'takeoff';
   if (/\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|ready for departure|ready for take[- ]?off|request take[- ]?off|request takeoff|clear me for take[- ]?off|cleared for take[- ]?off|can i take[- ]?off)\b/i.test(text)) return 'takeoff';
   if (/\b(?:landing clearance|request landing clearance|request to land|request landing|cleared to land|clear me to land|ready to land|landing)\b/i.test(text)) return 'landing';
   if (/\b(?:line[- ]?up|line up and wait)\b/i.test(text)) return 'line_up';
@@ -505,13 +509,13 @@ function geoFsSimRunwayReply(payload, intent) {
   }
   if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway designator for this simulated operation.` };
   if (!(payload.airport?.runways || []).includes(runway)) {
-    return { decision: 'respond', reply: `runway ${runway} is not listed in the loaded ${payload.icao} chart. Confirm the runway designator.` };
+    return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} cannot be matched at this airport. Please confirm the runway designator.` };
   }
   if (intent === 'takeoff' && payload.aircraft?.onGround !== true) {
-    return { decision: 'respond', reply: 'your aircraft is not reporting ground contact in GeoFS. A simulated takeoff request cannot be processed from the airborne state.' };
+    return { decision: 'respond', reply: `${payload.callsign}, unable takeoff clearance while airborne. Takeoff clearance is not applicable in the current flight state.` };
   }
   if (intent === 'landing' && payload.aircraft?.onGround === true) {
-    return { decision: 'respond', reply: 'your aircraft is already reporting ground contact in GeoFS. A simulated landing clearance is not applicable.' };
+    return { decision: 'respond', reply: `${payload.callsign}, landing clearance is not applicable while you are already on the ground.` };
   }
   if (['line_up', 'cross', 'enter', 'vacate'].includes(intent) && payload.aircraft?.onGround !== true) {
     return { decision: 'respond', reply: 'runway surface operations require the aircraft to report ground contact in this GeoFS scenario.' };
@@ -521,18 +525,16 @@ function geoFsSimRunwayReply(payload, intent) {
     return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} is occupied by ${assessment.callsign || 'another multiplayer aircraft'} in the current GeoFS snapshot. Hold in the game and retry shortly.` };
   }
   const action = {
-    takeoff: 'simulated takeoff clearance issued', landing: 'simulated landing clearance issued',
-    line_up: 'simulated line-up approved', cross: 'simulated runway crossing approved',
-    enter: 'simulated runway entry approved', vacate: 'simulated runway vacating acknowledged'
-  }[intent] || 'simulated operation acknowledged';
-  let statusNote = 'Runway check: no conflict observed in the available GeoFS snapshot.';
-  if (assessment.status === 'caution') {
-    statusNote = `Gameplay caution: ${assessment.callsign || 'multiplayer traffic'} is near the runway (${Number(assessment.distanceNm).toFixed(2)} NM); traffic is not on the mapped runway surface.`;
-  } else if (assessment.status === 'unknown') {
-    const reason = 'runway geometry and/or recent multiplayer traffic data is missing, stale or incomplete';
-    statusNote = `Permissive GeoFS gameplay mode: ${reason}; runway occupancy could not be fully checked.`;
-  }
-  return { decision: 'respond', reply: `${payload.callsign}, runway ${runway}; ${action}. ${statusNote}` };
+    takeoff: 'cleared for takeoff', landing: 'cleared to land',
+    line_up: 'line-up approved', cross: 'runway crossing approved',
+    enter: 'runway entry approved', vacate: 'runway vacating acknowledged'
+  }[intent] || 'operation acknowledged';
+  const trafficCaution = assessment.status === 'caution'
+    ? ` Caution, ${assessment.callsign || 'traffic'} is near the runway.`
+    : '';
+  // Unknown snapshot/geometry is deliberately silent in the radio reply.
+  // Incomplete data changes internal confidence, not pilot-facing prose.
+  return { decision: 'respond', reply: `${payload.callsign}, runway ${runway}; ${action}.${trafficCaution}` };
 }
 
 function geoFsSimTrafficReply(payload) {
@@ -605,7 +607,7 @@ function enforceOutput(payload, modelOutput) {
     return { decision: 'respond', reply: geoFsSimEmergencyReply(payload) };
   }
   if (simulationOnly) {
-    const runwayIntent = getSimulationRunwayIntent(message);
+    const runwayIntent = getSimulationRunwayIntent(message, service);
     if (runwayIntent) return geoFsSimRunwayReply(payload, runwayIntent);
     if (/\b(?:traffic|separation|nearby aircraft|other aircraft)\b/i.test(message)) {
       return { decision: 'respond', reply: geoFsSimTrafficReply(payload) };
@@ -636,7 +638,7 @@ function enforceOutput(payload, modelOutput) {
   let reply = cleanText(modelOutput?.reply, MAX_REPLY_CHARS);
   if (!reply) return { decision: 'respond', reply: safeFallback(service, payload) };
   if (simulationOnly) {
-    const replyRunwayIntent = getSimulationRunwayIntent(reply);
+    const replyRunwayIntent = getSimulationRunwayIntent(reply, service);
     if (replyRunwayIntent) {
       // A model reply must never originate a runway operation. The pilot's
       // explicit request is handled deterministically earlier in this function.
@@ -987,7 +989,7 @@ export default {
         if (needsHumanEmergency(checked.value.pilotMessage) && !hasPriorSimEmergencyAcknowledgement(checked.value)) {
           return jsonResponse({ ok: true, ...requestMeta, decision: 'respond', reply: geoFsSimEmergencyReply(checked.value) }, 200, origin);
         }
-        const simRunwayIntent = getSimulationRunwayIntent(checked.value.pilotMessage);
+        const simRunwayIntent = getSimulationRunwayIntent(checked.value.pilotMessage, checked.value.service);
         if (simRunwayIntent) {
           return jsonResponse({ ok: true, ...requestMeta, ...geoFsSimRunwayReply(checked.value, simRunwayIntent) }, 200, origin);
         }
