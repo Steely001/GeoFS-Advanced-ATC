@@ -59,7 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
-  assert.equal(health.workerBuild, '4.28.5');
+  assert.equal(health.workerBuild, '4.29.0');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -372,7 +372,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.28.5');
+  assert.equal(json.workerBuild, '4.29.0');
   assert.match(json.reply, /cleared to land/i);
   assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
@@ -397,7 +397,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.28.5');
+  assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.500' });
   assert.match(json.reply, /contact TOWER on 118\.500 MHz/i);
 }
@@ -421,7 +421,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.28.5');
+  assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'GROUND', frequency: '121.900' });
   assert.match(json.reply, /contact GROUND on 121\.900 MHz/i);
 }
@@ -462,7 +462,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.28.5');
+  assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
 }
@@ -565,7 +565,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.28.5');
+  assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
