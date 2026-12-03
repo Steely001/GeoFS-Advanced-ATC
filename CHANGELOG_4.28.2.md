@@ -20,7 +20,7 @@
 ## Worker 4.28.4 follow-up
 
 - Recognizes `departure clearance` and `clearance for departure` on Tower as takeoff-clearance requests, and blocks them unless GeoFS telemetry positively reports the aircraft on the ground.
-- Keeps unknown/stale snapshot and runway-geometry diagnostics internal. Pilot-facing runway clearances are concise radio-style messages without simulation-mode or missing-data labels.
+- Keeps unknown/stale snapshot and runway-geometry diagnostics internal. Pilot-facing runway clearances, traffic advisories and go-around acknowledgements use concise radio-style wording without simulation-mode or missing-data labels.
 - Changes the positive responses to natural phrasing such as `cleared for takeoff` and `cleared to land`.
 - Keeps the Tampermonkey userscript at 4.28.2; only the Worker component has a separate follow-up build.
 
