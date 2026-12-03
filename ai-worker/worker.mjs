@@ -1,6 +1,6 @@
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.28.4';
+const WORKER_BUILD = '4.28.5';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -33,7 +33,7 @@ GLOBAL SIMULATION RULES
 - You may create fictional role-play assignments (game clearance, vector, altitude or squawk) when requested, but identify them as GeoFS simulation assignments. Do not copy or claim real-world SIDs, STARs, airways, procedures, phraseology requirements, separation standards or regulatory instructions.
 - A multiplayer traffic snapshot is incomplete game data, not surveillance. If unavailable or stale, never claim that no traffic exists. When asked about traffic and none can be confirmed, say simply that other traffic cannot be confirmed at the moment; do not disclose snapshot age, source or technical state.
 - In this GeoFS role-play, missing/stale traffic data or missing runway geometry is not an automatic gameplay dead-end. If the requested runway exists in the loaded chart and the aircraft state is compatible, the Worker may issue the game instruction. Block only when supplied data positively shows an aircraft on the runway surface or the aircraft state contradicts the request. Do not expose missing-data diagnostics or simulation-mode labels in the radio reply.
-- For a simulated service handoff, name only a service and frequency present in airport.frequencies. If the target frequency is absent, ask the pilot to consult the airport frequency list rather than guessing.
+- For a simulated service handoff, name only a service and frequency present in airport.frequencies. Use the airport's single listed frequency for that service; never guess or invent a channel. Phrase a valid handoff as a direct instruction such as 'Contact Tower on 118.500 MHz.' The Worker attaches a structured handoff target, and the client changes COM1 automatically. Do not ask the pilot to tune manually when a valid listed frequency exists.
 - Use concise radio-style English. Use callsign when supplied. Use recent conversation context and do not ask for details already provided.
 - GAMEPLAY STYLE: Be a cooperative, natural ATC partner for a simulator. Aim for believable radio flow without turning optional details into prerequisites. Use the supplied context and do not repeatedly ask for information already given. When a non-critical field is missing, continue with a useful game instruction; ask only when the missing detail is essential to identify the aircraft, runway, route or requested action. Prefer a helpful next step over a blunt refusal. Use a concise handoff only when the requested control action genuinely belongs to another position; for general questions and coordination, help first and suggest a transfer only when useful. Never invent traffic or chart facts. Keep internal diagnostics private: do not tell the pilot about simulation modes, missing geometry, missing/stale snapshots, validation state or implementation details. Communicate only the resulting ATC instruction or a concise pilot-relevant reason for a hold/refusal.
 - Emergency keywords are fictional GeoFS role-play events. Acknowledge the first simulated event and mark it priority in this game conversation. For follow-up messages, help coordinate only the in-game scenario using supplied telemetry, chart and multiplayer data; do not give real-world emergency procedures or imply real emergency support.
@@ -667,21 +667,28 @@ function enforceOutput(payload, modelOutput) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
   if (simulationOnly) {
-    const handoff = reply.match(/\b(?:contact|tune|switch to|change to)\s+(clearance|ground|tower|approach|director|departure|control|center|atis|weather|flight service|radio outlet|ctaf|unicom|ramp)(?:\s+(?:on|frequency)\s*(1\d\d\.\d{3})\s*mhz?)?/i);
+    const handoff = reply.match(/\b(?:contact|tune|switch to|change to|transfer to|handoff to|handover to|hand over to)\s+(clearance|ground|tower|approach|director|departure|control|center|atis|weather|flight service|radio outlet|ctaf|unicom|ramp)\b(?:\s+(?:on|frequency)\s*(1\d\d\.\d{3})\s*mhz?)?/i);
     if (handoff) {
       const target = handoff[1].toUpperCase().replace(/\s+/g, ' ');
       const targetService = target === 'CENTER' ? 'CONTROL' : target;
-      const targetFrequency = handoff[2];
-      const listed = (payload.airport?.frequencies || []).filter(item => item.service === targetService);
+      const targetFrequency = handoff[2] || '';
+      const listed = (payload.airport?.frequencies || [])
+        .filter(item => item.service === targetService && /^1\d\d\.\d{3}$/.test(item.frequency || ''));
       if (!listed.length) {
-        return { decision: 'respond', reply: `${targetService} is not listed in the loaded airport frequency data. Check the airport frequency list before switching.` };
+        return { decision: 'respond', reply: `${payload.callsign || 'Aircraft'}, ${targetService} is not available at this airport.` };
       }
+      if (targetService === service) return { decision: 'respond', reply };
+      // Use the canonical channel from the airport directory, never a model-invented frequency.
+      const selected = listed[0];
       if (targetFrequency && !listed.some(item => item.frequency === targetFrequency)) {
-        return { decision: 'respond', reply: `${targetFrequency} MHz is not listed for ${targetService} at ${payload.icao}. Use a listed frequency.` };
+        console.warn('[GeoFS AI] Model suggested an unlisted handoff frequency; using the airport directory entry.');
       }
-      if (!targetFrequency) {
-        return { decision: 'respond', reply: `${targetService} is listed at ${listed.map(item => item.frequency).slice(0, 2).join(' / ')} MHz. Tune the matching frequency and continue in the AI panel.` };
-      }
+      const call = payload.callsign ? `${payload.callsign}, ` : '';
+      return {
+        decision: 'respond',
+        reply: `${call}contact ${targetService} on ${selected.frequency} MHz.`,
+        handoff: { service: targetService, frequency: selected.frequency }
+      };
     }
   }
 
