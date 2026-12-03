@@ -1,13 +1,13 @@
 # GeoFS ATC Desk 4.28.2
 
-**GeoFS Beta 4.0 · multi-service AI ATC · one frequency per service**
+**GeoFS Beta 4.0 · userscript 4.28.2 · Worker 4.28.3 · one frequency per service**
 
 > GeoFS role-play only. All clearances, vectors, frequencies, runway checks and traffic advisories in this package are fictional game outputs and have no real-world validity.
 
 ## Package contents
 
 - `GeoFS_ATC_Desk_v4.28.2.user.js` — Tampermonkey userscript.
-- `ai-worker/worker.mjs` — Cloudflare Worker.
+- `ai-worker/worker.mjs` — Cloudflare Worker (build 4.28.3).
 - `ai-worker/wrangler.toml` — existing Worker bindings and limits.
 - `tests/userscript-static.test.mjs` — static client checks.
 - `tests/frequency-parser.test.mjs` — one-frequency-per-service and alias tests.
