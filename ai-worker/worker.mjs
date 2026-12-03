@@ -522,15 +522,10 @@ function geoFsSimRunwayReply(payload, intent, coordination = null) {
     if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway to join its sequence.` };
     if (!(payload.airport?.runways || []).includes(runway)) return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} cannot be matched at this airport.` };
     if (!coordination?.available) return { decision: 'respond', reply: `${payload.callsign}, shared airport sequencing is not enabled yet. The airport coordinator must be deployed.` };
-    if (coordination.blockReason === 'sequence_full') return { decision: 'respond', reply: `${payload.callsign}, the runway sequence is currently full. Hold position and try again shortly.` };
-    if (coordination.blockReason === 'traffic_conflict') {
-      const traffic = coordination.conflicts?.[0]?.callsign || 'nearby traffic';
-      return { decision: 'respond', reply: payload.callsign + ', GeoFS traffic conflict with ' + traffic + '. Hold position and coordinate the sequence with Approach.' };
-    }
-    if (coordination.blockReason === 'departure_requires_ground_state') return { decision: 'respond', reply: `${payload.callsign}, confirm ground position before joining the departure sequence.` };
     if (coordination.blockReason === 'aircraft_position_unavailable') return { decision: 'respond', reply: `${payload.callsign}, I cannot identify your position for the runway sequence yet.` };
-    if (coordination.blockReason === 'sequence_full') return { decision: 'respond', reply: `${payload.callsign}, the runway sequence is currently full. Remain clear and try again shortly.` };
+    if (coordination.blockReason === 'departure_requires_ground_state') return { decision: 'respond', reply: `${payload.callsign}, confirm ground position before joining the departure sequence.` };
     if (coordination.blockReason === 'arrival_requires_airborne_state') return { decision: 'respond', reply: `${payload.callsign}, confirm airborne status before joining the arrival sequence.` };
+    if (coordination.blockReason === 'sequence_full') return { decision: 'respond', reply: `${payload.callsign}, the runway sequence is currently full. Remain clear and try again shortly.` };
     const kind = intent === 'departure_sequence' ? 'departure' : 'arrival';
     const position = coordination.queuePosition || 1;
     return { decision: 'respond', reply: `${payload.callsign}, you are number ${position} in the ${kind} sequence for runway ${runway}.` };
@@ -568,6 +563,11 @@ function geoFsSimRunwayReply(payload, intent, coordination = null) {
   }
   const assessment = assessGeoFsRunway(payload, runway);
   if (coordination?.available && ['takeoff', 'landing', 'line_up'].includes(intent) && coordination.operationAllowed === false) {
+    if (coordination.blockReason === 'sequence_full') return { decision: 'respond', reply: `${payload.callsign}, the runway sequence is currently full. Hold position and try again shortly.` };
+    if (coordination.blockReason === 'traffic_conflict') {
+      const traffic = coordination.conflicts?.[0]?.callsign || 'nearby traffic';
+      return { decision: 'respond', reply: `${payload.callsign}, GeoFS traffic conflict with ${traffic}. Hold position and coordinate with Approach.` };
+    }
     if (coordination.blockReason === 'sequence_queue') {
       const kind = intent === 'landing' ? 'arrival' : 'departure';
       return { decision: 'respond', reply: `${payload.callsign}, number ${coordination.queuePosition || 2} in the ${kind} sequence for runway ${runway}. Hold position.` };
