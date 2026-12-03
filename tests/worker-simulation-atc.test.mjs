@@ -313,7 +313,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.match(json.reply, /unable takeoff clearance while airborne/i);
+  assert.match(json.reply, /unable to issue takeoff clearance while airborne/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
   assert.equal(geminiCalls, before, 'Tower departure clearance must be checked deterministically before Gemini');
 }
