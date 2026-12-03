@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.28.3.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.0.user.js', import.meta.url), 'utf8');
 const table = source.match(/const AIRPORT_FREQUENCY_TYPES = \{[\s\S]*?\n  \};/)?.[0];
 const classifier = source.match(/function classifyAirportFrequency\(typeValue, descriptionValue\) \{[\s\S]*?\n  \}\n\n  function parseCsvRows/)?.[0]?.replace(/\n\n  function parseCsvRows$/, '');
 const parser = source.match(/function parseCsvRows\(csvText\) \{[\s\S]*?return byAirport;\n  \}/)?.[0];
