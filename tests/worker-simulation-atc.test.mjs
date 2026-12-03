@@ -298,7 +298,8 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
 for (const [index, pilotMessage] of [
   'Tower, request departure clearance runway 27R.',
   'Tower, request clearance for departure runway 27R.',
-  'Tower, departure clearance runway 27R please.'
+  'Tower, departure clearance runway 27R please.',
+  'Tower, request to depart runway 27R.'
 ].entries()) {
   const before = geminiCalls;
   const { status, json } = await call('/v1/request', {
