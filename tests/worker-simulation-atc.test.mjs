@@ -59,7 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
-  assert.equal(health.workerBuild, '4.28.4');
+  assert.equal(health.workerBuild, '4.28.5');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -372,11 +372,79 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.28.4');
+  assert.equal(json.workerBuild, '4.28.5');
   assert.match(json.reply, /cleared to land/i);
   assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
 
+// Ground-to-Tower handoff uses the one published Tower channel, not a model-invented frequency.
+{
+  nextModelDecision = { decision: 'respond', reply: 'Contact Tower on 119.100 MHz.' };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'handoff-ground-to-tower', icao: 'EGLL', airportName: 'Heathrow',
+    service: 'GROUND', frequency: '121.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Ground, can you help with the next step?', conversation: [],
+    aircraft: { type: 'A320', lat: 51.47, lon: -0.45, altitudeFt: 0, speedKnots: 0, heading: 90, onGround: true },
+    distanceFromAirportNm: 1,
+    airport: { icao: 'EGLL', name: 'Heathrow', runways: ['09L', '27R'], taxiways: ['A'], gates: [], holdingPoints: [], metar: '',
+      frequencies: [
+        { service: 'GROUND', frequency: '121.900', description: 'Ground' },
+        { service: 'TOWER', frequency: '118.500', description: 'Tower' }
+      ] },
+    trafficSnapshot: { available: false, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.equal(json.workerBuild, '4.28.5');
+  assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.500' });
+  assert.match(json.reply, /contact TOWER on 118\.500 MHz/i);
+}
+
+// Tower-to-Ground handoff resolves the destination from the same airport directory.
+{
+  nextModelDecision = { decision: 'respond', reply: 'Please transfer to Ground.' };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'handoff-tower-to-ground', icao: 'EGLL', airportName: 'Heathrow',
+    service: 'TOWER', frequency: '118.500', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Tower, I need taxi coordination.', conversation: [],
+    aircraft: { type: 'A320', lat: 51.47, lon: -0.45, altitudeFt: 0, speedKnots: 0, heading: 90, onGround: true },
+    distanceFromAirportNm: 1,
+    airport: { icao: 'EGLL', name: 'Heathrow', runways: ['09L', '27R'], taxiways: ['A'], gates: [], holdingPoints: [], metar: '',
+      frequencies: [
+        { service: 'TOWER', frequency: '118.500', description: 'Tower' },
+        { service: 'GROUND', frequency: '121.900', description: 'Ground' }
+      ] },
+    trafficSnapshot: { available: false, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.workerBuild, '4.28.5');
+  assert.deepEqual(json.handoff, { service: 'GROUND', frequency: '121.900' });
+  assert.match(json.reply, /contact GROUND on 121\.900 MHz/i);
+}
+
+// A handoff is never emitted when the target service has no published frequency.
+{
+  nextModelDecision = { decision: 'respond', reply: 'Contact Director.' };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'handoff-no-listed-service', icao: 'EGLL', airportName: 'Heathrow',
+    service: 'GROUND', frequency: '121.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Ground, can I get further assistance?', conversation: [],
+    aircraft: { type: 'A320', lat: 51.47, lon: -0.45, altitudeFt: 0, speedKnots: 0, heading: 90, onGround: true },
+    distanceFromAirportNm: 1,
+    airport: { icao: 'EGLL', name: 'Heathrow', runways: ['09L'], taxiways: [], gates: [], holdingPoints: [], metar: '',
+      frequencies: [{ service: 'GROUND', frequency: '121.900', description: 'Ground' }] },
+    trafficSnapshot: { available: false, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.handoff, undefined);
+  assert.match(json.reply, /DIRECTOR is not available/i);
+}
 // Director is a distinct supported service and may issue bounded game-only terminal vectors.
 {
   nextModelDecision = { decision: 'respond', reply: 'N123AB, turn heading 110 and maintain 4000 ft.' };
