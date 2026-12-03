@@ -4,12 +4,12 @@
 
 GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with multiplayer chat, frequency-aware virtual COM, airport surface diagrams, METAR/ATIS tools, radar data blocks and range-and-bearing measurements.
 
-> **Current userscript:** `4.28.2`  
-> **Current AI Worker build:** `4.28.4`  
+> **Current userscript:** `4.28.3`  
+> **Current AI Worker build:** `4.28.5`  
 > **Target platform:** GeoFS **Beta 4.0**  
 > **Userscript manager:** Tampermonkey  
 > **Project scope:** flight simulation and ATC role-play only.  
-> **Release details:** [README_4.28.2.md](README_4.28.2.md) · [installation and verification](AI_ATC_SETUP_v4.28.2.md) · [changelog](CHANGELOG_4.28.2.md)
+> **Release details:** [README_4.28.3.md](README_4.28.3.md) · [installation and verification](AI_ATC_SETUP_v4.28.3.md) · [changelog](CHANGELOG_4.28.3.md)
 
 ---
 
