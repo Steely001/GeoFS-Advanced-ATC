@@ -20,6 +20,8 @@
 - Exactly one canonical published frequency per normalized service is shown for each airport.
 - `DIR` is mapped to a distinct `DIRECTOR` service.
 - Tower uses a more permissive GeoFS gameplay fallback when multiplayer data or runway geometry is incomplete. A confirmed aircraft on the runway surface still blocks the simulated operation; nearby traffic produces a caution.
+- The AI uses a more cooperative role-play tone: it reuses known context, avoids unnecessary follow-up questions and prefers useful game guidance over blunt refusals.
+- Worker health and request responses include `workerBuild` so outdated Cloudflare deployments can be identified.
 - AI, panel, human-position priority, conversation memory and Worker request flow remain intact.
 
 ## Install
