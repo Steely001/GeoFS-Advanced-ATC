@@ -4,12 +4,12 @@
 
 GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with multiplayer chat, frequency-aware virtual COM, airport surface diagrams, METAR/ATIS tools, radar data blocks and range-and-bearing measurements.
 
-> **Current userscript:** `4.28.3`  
-> **Current AI Worker build:** `4.28.5`  
+> **Current userscript:** `4.29.0`  
+> **Current AI Worker build:** `4.29.0`  
 > **Target platform:** GeoFS **Beta 4.0**  
 > **Userscript manager:** Tampermonkey  
 > **Project scope:** flight simulation and ATC role-play only.  
-> **Release details:** [README_4.28.3.md](README_4.28.3.md) · [installation and verification](AI_ATC_SETUP_v4.28.3.md) · [changelog](CHANGELOG_4.28.3.md)
+> **Release details:** [README_4.29.0.md](README_4.29.0.md) · [installation and verification](AI_ATC_SETUP_v4.29.0.md) · [changelog](CHANGELOG_4.29.0.md)
 
 ---
 
@@ -317,67 +317,67 @@ A controller can hold one position at a time. Changing airport or tuning away fr
 - Human presence has priority by design. Version 4.24 checks the human owner before an AI request and again after the model response.
 - Simultaneous claims are compared using GeoFS server time and a deterministic controller/session tie-break. Because the current implementation uses the multiplayer chat transport rather than a dedicated authoritative lock server, this is a best-effort distributed lease, not a guaranteed server-side reservation.
 - Human-presence and AI-dispatcher control frames are filtered by version 4.25+ clients. Older addon versions may display internal control frames; all participants should update to 4.25.
-- If the AI Worker is configured and an eligible Live Map dispatcher is online, an unstaffed Ground or Tower position may be handled by the AI. Approach, Departure and Center/Control remain unstaffed unless a human takes them.
+- If the AI Worker is configured and the 4.29.0 airport coordinator is online, supported AI services can share traffic and runway-sequence state directly through Cloudflare. A Live Map dispatcher tab is not required for pilot requests.
 
 This feature is for GeoFS simulation and role-play only. It must not be used for real-world air traffic control.
 
-## Hybrid AI Ground and Tower
+## Multi-service AI ATC, traffic conflicts and runway sequencing
 
-Version 4.24 introduced an optional AI dispatcher for unstaffed **GROUND** and **TOWER** positions. The model is Gemini 3.5 Flash-Lite, called through a project-maintained Cloudflare Worker. The Gemini key stays in the Worker secret; it is never placed in the userscript or distributed to pilots.
+The private AI panel is served directly by the project's Cloudflare Worker. Gemini is used for conversational role-play; deterministic checks and the shared airport coordinator handle runway sequence state and in-game traffic conflicts.
 
-### How the AI dispatcher works
+### Per-airport coordination (4.29.0)
 
-1. A signed-in Live Map session loads an airport's frequency list and airport surface chart.
-2. The configured AI Worker is checked through its `/health` endpoint.
-3. Eligible Live Map sessions elect one dispatcher for that airport using the `GAF24` multiplayer control frame.
-4. The elected session watches frequency-tagged pilot messages on the loaded airport's Ground and Tower channels.
-5. Before calling the model, it checks that no human owns the exact airport/service/frequency position.
-6. It sends a short, bounded context to the Worker: airport ICAO, service, frequency, callsign, pilot request, fresh aircraft data, chart facts and METAR where available.
-7. After the model responds, the dispatcher checks human presence again. If a human has taken over while the model was processing, the AI response is discarded.
-8. The reply is sent as a targeted virtual-COM packet. Only the addressed ATC Desk simulator client whose COM1 matches the frequency plays the voice.
+The Worker creates one SQLite-backed Durable Object for each airport ICAO. It stores:
 
-One Live Map tab acts as the dispatcher for one airport. Its heartbeat is sent every 10 seconds; the lease expires after 35 seconds if the tab closes or stops communicating. Another eligible Live Map session can then be elected. The dispatcher is a browser tab, not an always-on server process.
+- Recent pilot telemetry and fresh multiplayer tracks.
+- Explicit departure and arrival queue requests, ordered by request time for each runway.
+- A shared runway-operation lock so two Tower requests cannot simultaneously receive a simulated runway operation on the same runway.
+- Short-lived leases so abandoned queue entries and stale operations do not remain indefinitely.
 
-### Supported services and limits
+Pilots join the queue by making an explicit request and including the runway. Examples:
 
-| Service | AI role in 4.25 |
-|---|---|
-| Ground | Can acknowledge requests and, when a route can be traced through the loaded community taxi-network graph to a matching holding point, construct a chart-derived taxi-to-holding-point message ending in **HOLD SHORT**. If no path is found, it asks for missing information and tells the pilot to remain in position. |
-| Tower | Informational acknowledgements only. It does not issue takeoff, landing, line-up, runway-entry, runway-crossing, runway-vacating or go-around clearances. Those requests require a human Tower controller. |
-| Approach / Departure / Control | Not AI-operated in this release. A human controller can still take these positions. |
-| Emergencies / distress | The AI does not handle emergency traffic and refers the pilot to a human controller. |
+- Tower: “request departure sequence runway 09L”
+- Approach or Tower: “request arrival sequence runway 09L”
 
-AI requests are considered only when the pilot's multiplayer aircraft data is fresh and within the local service-range checks (Ground: 2.5 NM / 2,500 ft; Tower: 12 NM / 12,000 ft). The client also applies a per-pilot response cooldown.
+A landing-clearance request on Tower also creates or refreshes an arrival entry. A takeoff-clearance request creates or refreshes a departure entry. Queue order is FIFO per runway; arrivals and departures share the order by request time. This is a simple game sequencing model, not an algorithm for real-world arrival/departure priorities.
 
-**Ground route limitation:** the route finder uses the loaded community chart's graph and holding-point data. It does not validate live traffic, runway occupancy, airport closures, one-way taxi restrictions or official airport procedures. Treat any route as an in-simulator chart-derived suggestion only. The AI is not an operational controller.
+### Traffic conflict monitoring
 
-### Private AI voice and on-screen subtitle
+Simulator clients send a compact telemetry heartbeat every 10 seconds while a supported airport/service context is active. The endpoint updates the shared Durable Object without calling Gemini and does not change the Live Map refresh rate.
 
-AI replies include the COM frequency plus a pseudonymous recipient hash. ATC Desk 4.25+ simulator clients receive the reply through a dedicated recipient-keyed WebSocket and check the matching identity plus native COM1 before playback.
+The coordinator checks fresh multiplayer positions, altitude, speed and heading to identify converging game traffic. It can return a conflict alert and hold a simulated runway request. Stale tracks are not treated as current evidence. A runway lock for a departure is released after a fresh airborne phase change; an arrival lock remains through touchdown until fresh telemetry confirms the aircraft has left the charted runway segment. Queue position changes and conflict advisories can be announced through the private AI voice/subtitle channel.
 
-AI replies do not travel through GeoFS shared multiplayer chat. Only the addressed simulator client receives the AI message through the Worker-backed private voice channel; it appears as speech and a top subtitle. Human ATC messages remain frequency-wide chat/COM broadcasts. Pilot-originated requests are still detected from the existing frequency-tagged GeoFS chat messages and may remain visible.
+### Human controller priority and private replies
 
-### Human takeover behaviour
+- A human controller on the exact service/frequency takes priority. Proactive AI conflict and queue announcements are suppressed while that position is staffed.
+- AI replies are voice/subtitle only and are not posted to GeoFS shared chat.
+- Only the addressed simulator client with the matching multiplayer identity and tuned COM1 receives the private reply.
+- The current userscript performs the 10-second telemetry heartbeat locally. It does not create a new rapid map-polling loop.
 
-- If a human owns the exact position, the AI does not send a reply on that position.
-- If a human takes over while the model is responding, the dispatcher checks again and drops the AI reply.
-- If a human releases the position or their presence lease expires, the position becomes eligible for AI replies again, provided the Worker and airport data remain available.
+### Important limitations
+
+- Queue membership is explicit: the system does not infer a departure intention solely because an aircraft is parked near a taxiway or runway.
+- Sequence order is first-requested per runway and is shared by departures and arrivals. The system does not model real-world arrival/departure priority, wake turbulence or published separation procedures.
+- Conflict alerts use coarse GeoFS gameplay heuristics, not real-world separation minima. They depend on fresh multiplayer data and do not guarantee that every conflict is detected.
+- Intersecting-runway coordination, closures, temporary restrictions and all airport surface traffic rules are not modelled.
+- Occupancy checks require fresh, confirmed ground telemetry for another aircraft. A missing or stale snapshot cannot prove that a runway is clear.
+- All actions and messages are for GeoFS role-play only and have no real-world validity.
 
 ## AI Worker deployment
 
-The AI feature is **not ready immediately after installing the unconfigured source userscript**. The project maintainer must deploy the companion Worker once and replace the placeholder `AI_ATC_ENDPOINT` in the community userscript with the deployed URL. After the maintainer publishes that configured build, pilots do not need a personal token, API key, cloud account or extra setup.
+The AI feature requires a project-maintained Cloudflare Worker. The Gemini credential stays in the Worker secret; it is never placed in the userscript.
 
-See [`AI_ATC_SETUP.md`](AI_ATC_SETUP.md) for the full setup. In brief:
+For version 4.29.0, deploy all of the following together:
 
-1. Create a Gemini API key for the project and store it as the Cloudflare Worker secret `GEMINI_API_KEY`.
-2. Deploy `worker.mjs` using the included `wrangler.toml` and its SQLite-backed rate limiter.
-3. Replace `https://YOUR-AI-WORKER.workers.dev/v1/respond` in the userscript with the deployed Worker URL.
-4. Publish the configured userscript and have all participants install version 4.25 or later.
-5. Keep at least one signed-in Live Map session open with the airport's frequencies and chart loaded.
+1. `ai-worker/worker.mjs`
+2. `ai-worker/airport-traffic-coordinator.mjs`
+3. `ai-worker/wrangler.toml`
 
-The starter Worker limits are 12 requests per pilot per hour, 30 per IP per hour, 500 requests per day and 5,000 per month across the community. These are request caps, not guaranteed spend caps; the maintainer should also monitor provider usage and configure budget alerts. CORS origin checks are not authentication, and the pseudonymous player hash is not a cryptographic identity. The public endpoint is rate-limited but not abuse-proof.
+The updated Wrangler configuration adds the `AIRPORT_TRAFFIC_COORDINATOR` binding and SQLite migration `v3`. Existing `AI_RATE_LIMITER`, `AI_PRIVATE_CHANNEL` and `GEMINI_API_KEY` configuration must remain in place. No new secret is required.
 
-The Gemini free tier may use submitted content to improve Google products; the paid tier states that submitted content is not used for product improvement. Review the current [Gemini API pricing and data-use terms](https://ai.google.dev/gemini-api/docs/pricing) before public deployment. The Worker sends role-play chat text and limited game context only; users should not include personal or sensitive information in simulator chat.
+After deployment, the Worker health endpoint must report `workerBuild: "4.29.0"` and `airportTrafficCoordinator: true`. The client checks both before enabling AI. See [AI_ATC_SETUP_v4.29.0.md](AI_ATC_SETUP_v4.29.0.md) for deployment, installation and two-client verification steps.
+
+The starter Worker limits are 12 requests per pilot per hour, 30 per IP per hour, 500 requests per day and 5,000 per month across the community. The 10-second telemetry endpoint does not call Gemini and has its own per-pilot Durable Object throttle. These request caps are not guaranteed spend caps; the maintainer should also monitor provider usage and configure budget alerts. CORS origin checks and a pseudonymous player hash are not authentication; the public endpoint is not abuse-proof.
 
 ## Interface guide
 
@@ -446,16 +446,16 @@ External requests may fail because of provider outages, network connectivity, CO
 
 ---
 
-### Hybrid AI ATC limitations
+### AI coordination deployment and limitations
 
-- AI is optional and requires a project-maintained Worker. The repository userscript intentionally contains a placeholder Worker URL until the maintainer deploys the service.
-- One Live Map browser tab must remain open with the airport frequency list and chart loaded; it acts as the airport dispatcher. This is not a standalone always-on server.
-- The AI supports Ground and Tower only. Tower is informational and does not issue runway-operation clearances. Approach, Departure and Control are not AI-operated.
-- The Ground route graph does not validate live traffic, runway occupancy, closures, one-way restrictions or official procedures. It is for GeoFS role-play only.
-- AI replies are voice/subtitle only and are not posted to GeoFS chat. Pilot-originated requests and human ATC messages retain their existing chat behavior.
-- The Worker uses a public endpoint with CORS, validation and rate limits. CORS and a pseudonymous player hash are not authentication; the endpoint is not abuse-proof.
-- Position arbitration and dispatcher election use leases over GeoFS multiplayer chat, not a dedicated authoritative locking service. The five-second settlement and deterministic ordering are best-effort.
-- All controllers and pilots should use ATC Desk 4.25+ so the internal GAF23/GAF24 frames are filtered and the private AI voice channel is available.
+- AI coordination requires Worker 4.29.0, the AIRPORT_TRAFFIC_COORDINATOR binding and the v3 SQLite migration. An older Worker intentionally fails the new client health check.
+- All participating pilots should use userscript 4.29.0 for their own telemetry to contribute to the shared airport picture.
+- The coordinator receives one heartbeat every 10 seconds per active simulator client. It is designed to avoid extra map polling and does not call Gemini for telemetry.
+- A queue entry must be explicitly requested. It expires after three minutes without refresh; temporary runway-operation locks expire after two minutes without fresh telemetry.
+- The coordinator is shared by ICAO and uses the runway geometry supplied by the loaded chart. Missing or inaccurate charts can limit occupancy checks.
+- Multiplayer snapshots can be incomplete or stale. The coordinator never treats stale traffic as proof that no traffic exists.
+- The public Worker endpoint uses CORS, validation and rate limits, but CORS and a pseudonymous player hash are not authentication.
+- All controller and pilot instructions are GeoFS game role-play only. They are not real-world ATC instructions or separation assurance.
 
 ## Troubleshooting
 
