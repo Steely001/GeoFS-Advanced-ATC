@@ -11,6 +11,7 @@
 - Updated parser, client service profile, Worker service registry, presence protocol, fallback replies and regression tests.
 
 - Added a `workerBuild` marker to the Worker health check and AI request responses to make stale Cloudflare deployments easy to identify.
+- Made the AI role-play tone more cooperative and less procedural for ordinary requests; it reuses supplied context, avoids repetitive questions and prefers concise, useful next steps. Runway clearance decisions remain deterministic.
 
 ## Scope
 
