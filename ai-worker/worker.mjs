@@ -461,7 +461,7 @@ function getSimulationRunwayIntent(message, service = '') {
   if (/\b(?:go[- ]?around|missed approach)\b/i.test(text)) return 'go_around';
   // In Tower context, departure-clearance wording is an explicit takeoff request.
   // Keep the phrase scoped to Tower so Clearance can still prepare a flight release.
-  if (service === 'TOWER' && /\b(?:departure clearance|clearance for departure|request departure|request (?:a )?clearance for departure|cleared for departure)\b/i.test(text)) return 'takeoff';
+  if (service === 'TOWER' && /\b(?:departure clearance|clearance for departure|request departure|request to depart|clear me to depart|request (?:a )?clearance for departure|cleared for departure)\b/i.test(text)) return 'takeoff';
   if (/\b(?:take[- ]?off clearance|takeoff clearance|request take[- ]?off clearance|ready for departure|ready for take[- ]?off|request take[- ]?off|request takeoff|clear me for take[- ]?off|cleared for take[- ]?off|can i take[- ]?off)\b/i.test(text)) return 'takeoff';
   if (/\b(?:landing clearance|request landing clearance|request to land|request landing|cleared to land|clear me to land|ready to land|landing)\b/i.test(text)) return 'landing';
   if (/\b(?:line[- ]?up|line up and wait)\b/i.test(text)) return 'line_up';
