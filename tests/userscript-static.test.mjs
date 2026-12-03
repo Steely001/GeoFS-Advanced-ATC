@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.28.3.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.0.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -64,3 +64,15 @@ assert.match(source, /getValidatedAiHandoff\(\{ service: redirectService, freque
   'Client-side Ground/Ramp redirects must use the same validated auto-handoff path');
 assert.match(source, /state\.aiPilotPreferredStationIcao/,
   'The current airport should be preserved across the COM1 frequency change');
+
+assert.match(source, /sendAiAirportCoordinationHeartbeat/,
+  'The simulator must periodically send lightweight traffic updates to the airport coordinator');
+assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
+  'Coordination telemetry must not run on the Live Map refresh cycle');
+assert.match(source, /getAiApiUrl\('\/v1\/telemetry'\)/,
+  'The pilot client must use the dedicated low-cost telemetry endpoint');
+assert.match(source, /AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS = 60000/,
+  'Traffic conflict voice alerts must be rate-limited per target');
+assert.match(source, /airportTrafficCoordinator !== true/,
+  'The client must require the shared airport Durable Object before enabling the AI workflow');
+console.log('PASS: periodic GeoFS traffic coordination heartbeats and proactive game-only alerts.');
