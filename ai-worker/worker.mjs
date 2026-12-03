@@ -512,7 +512,7 @@ function geoFsSimRunwayReply(payload, intent) {
     return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} cannot be matched at this airport. Please confirm the runway designator.` };
   }
   if (intent === 'takeoff' && payload.aircraft?.onGround !== true) {
-    return { decision: 'respond', reply: `${payload.callsign}, unable takeoff clearance while airborne. Takeoff clearance is not applicable in the current flight state.` };
+    return { decision: 'respond', reply: `${payload.callsign}, unable to issue takeoff clearance while airborne. Takeoff clearance is not applicable in the current flight state.` };
   }
   if (intent === 'landing' && payload.aircraft?.onGround === true) {
     return { decision: 'respond', reply: `${payload.callsign}, landing clearance is not applicable while you are already on the ground.` };
