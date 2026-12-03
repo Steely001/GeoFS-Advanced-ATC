@@ -363,7 +363,8 @@ async function callGemini(payload, env) {
     trafficSnapshot: payload.trafficSnapshot,
     simulationMode: payload.simulationMode,
     distanceFromAirportNm: payload.distanceFromAirportNm,
-    groundRoute: payload.groundRoute
+    groundRoute: payload.groundRoute,
+    airportCoordination: payload.airportCoordination || null
   };
   const history = (payload.conversation || []).map(entry => ({
     role: entry.role === 'model' ? 'model' : 'user',
@@ -647,20 +648,9 @@ function geoFsSimTrafficReply(payload, coordination = null) {
   }
   const summary = nearby.map(item => `${item.callsign} ${item.computedDistanceNm.toFixed(1)} NM, ${item.relativeAltitudeFt >= 0 ? '+' : ''}${item.relativeAltitudeFt} ft`).join('; ');
   const closeTraffic = nearby.filter(item => item.computedDistanceNm <= 1.0 && Math.abs(item.relativeAltitudeFt) <= 500);
-  let proximity = '';
-  if (closeTraffic.length) {
-    const closest = closeTraffic[0];
-    let bearing = Number(closest.bearing);
-    if (!Number.isFinite(bearing)) {
-      const lat1 = aircraft.lat * Math.PI / 180, lat2 = closest.lat * Math.PI / 180;
-      const dLon = (closest.lon - aircraft.lon) * Math.PI / 180;
-      const y = Math.sin(dLon) * Math.cos(lat2);
-      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-      bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-    }
-    const awayHeading = (Math.round(((bearing + 180) % 360) / 5) * 5) % 360;
-    proximity = ' GeoFS proximity alert: ' + closest.callsign + ' is close in this game snapshot; coordinate with Approach before changing the simulated route.';
-  }
+  const proximity = closeTraffic.length
+    ? ' GeoFS proximity alert: ' + closeTraffic[0].callsign + ' is close in this game snapshot; coordinate with Approach before changing the simulated route.'
+    : '';
   const conflict = coordination?.available && coordination.conflicts?.length
     ? ` GeoFS conflict alert with ${coordination.conflicts[0].callsign}; coordinate with Approach.` : '';
   const queues = coordination?.available && coordination.sequences?.length
@@ -1094,6 +1084,13 @@ export default {
         }
         const simRunwayIntent = getSimulationRunwayIntent(checked.value.pilotMessage, checked.value.service);
         const coordination = await updateAirportTrafficCoordinator(env, checked.value, simRunwayIntent);
+        checked.value.airportCoordination = coordination?.available ? {
+          icao: coordination.icao,
+          sequences: coordination.sequences || [],
+          activeOperation: coordination.activeOperation || null,
+          conflicts: coordination.conflicts || [],
+          trafficAvailable: coordination.trafficAvailable === true
+        } : null;
         if (simRunwayIntent) {
           return jsonResponse({ ok: true, ...requestMeta, ...geoFsSimRunwayReply(checked.value, simRunwayIntent, coordination) }, 200, origin);
         }
