@@ -521,6 +521,10 @@ function geoFsSimRunwayReply(payload, intent, coordination = null) {
     if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway to join its sequence.` };
     if (!(payload.airport?.runways || []).includes(runway)) return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} cannot be matched at this airport.` };
     if (!coordination?.available) return { decision: 'respond', reply: `${payload.callsign}, shared airport sequencing is not enabled yet. The airport coordinator must be deployed.` };
+    if (coordination.blockReason === 'traffic_conflict') {
+      const traffic = coordination.conflicts?.[0]?.callsign || 'nearby traffic';
+      return { decision: 'respond', reply: payload.callsign + ', GeoFS traffic conflict with ' + traffic + '. Hold position and coordinate the sequence with Approach.' };
+    }
     if (coordination.blockReason === 'departure_requires_ground_state') return { decision: 'respond', reply: `${payload.callsign}, confirm ground position before joining the departure sequence.` };
     if (coordination.blockReason === 'arrival_requires_airborne_state') return { decision: 'respond', reply: `${payload.callsign}, confirm airborne status before joining the arrival sequence.` };
     const kind = intent === 'departure_sequence' ? 'departure' : 'arrival';
@@ -634,7 +638,13 @@ function geoFsSimTrafficReply(payload, coordination = null) {
     return { ...player, computedDistanceNm: distanceNm, relativeAltitudeFt: Math.round(player.altitudeFt - Number(aircraft.altitudeFt || 0)) };
   }).filter(item => Number.isFinite(item.computedDistanceNm) && item.computedDistanceNm <= 10)
     .sort((a, b) => a.computedDistanceNm - b.computedDistanceNm).slice(0, 3);
-  if (!nearby.length) return 'no other aircraft reported nearby.';
+  if (!nearby.length) {
+    const conflict = coordination?.available && coordination.conflicts?.length
+      ? ' GeoFS conflict alert with ' + coordination.conflicts[0].callsign + '; coordinate with Approach.' : '';
+    const queues = coordination?.available && coordination.sequences?.length
+      ? ' Runway queues: ' + coordination.sequences.slice(0, 2).map(item => item.runway + ' ' + item.departure + ' dep/' + item.arrival + ' arr').join('; ') + '.' : '';
+    return cleanText('No other aircraft reported nearby.' + conflict + queues, MAX_REPLY_CHARS);
+  }
   const summary = nearby.map(item => `${item.callsign} ${item.computedDistanceNm.toFixed(1)} NM, ${item.relativeAltitudeFt >= 0 ? '+' : ''}${item.relativeAltitudeFt} ft`).join('; ');
   const closeTraffic = nearby.filter(item => item.computedDistanceNm <= 1.0 && Math.abs(item.relativeAltitudeFt) <= 500);
   let proximity = '';
@@ -649,7 +659,7 @@ function geoFsSimTrafficReply(payload, coordination = null) {
       bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
     }
     const awayHeading = (Math.round(((bearing + 180) % 360) / 5) * 5) % 360;
-    proximity = ` GeoFS proximity alert: ${closest.callsign} is close in this game snapshot. Suggested GAME-ONLY avoidance vector: turn toward heading ${String(awayHeading).padStart(3, '0')} and recheck the next multiplayer update.`;
+    proximity = ' GeoFS proximity alert: ' + closest.callsign + ' is close in this game snapshot; coordinate with Approach before changing the simulated route.';
   }
   const conflict = coordination?.available && coordination.conflicts?.length
     ? ` GeoFS conflict alert with ${coordination.conflicts[0].callsign}; coordinate with Approach.` : '';
