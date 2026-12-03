@@ -10,6 +10,8 @@
 - Kept hard checks for unknown/unlisted runway identifiers, incompatible aircraft ground/air state, and positively detected runway-surface occupancy.
 - Updated parser, client service profile, Worker service registry, presence protocol, fallback replies and regression tests.
 
+- Added a `workerBuild` marker to the Worker health check and AI request responses to make stale Cloudflare deployments easy to identify.
+
 ## Scope
 
 All instructions remain fictional GeoFS role-play. Permissive fallback is only for gameplay and does not provide real-world runway, traffic or separation assurance.
