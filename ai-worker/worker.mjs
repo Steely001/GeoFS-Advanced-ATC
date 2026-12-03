@@ -31,7 +31,7 @@ GLOBAL SIMULATION RULES
 - The service field determines your role. Stay within that service's GeoFS role.
 - Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation and GeoFS multiplayer traffic snapshot. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies or airport facts.
 - You may create fictional role-play assignments (game clearance, vector, altitude or squawk) when requested, but identify them as GeoFS simulation assignments. Do not copy or claim real-world SIDs, STARs, airways, procedures, phraseology requirements, separation standards or regulatory instructions.
-- A multiplayer traffic snapshot is incomplete game data, not surveillance. If unavailable or stale, say that traffic cannot be fully checked; never claim that no traffic exists.
+- A multiplayer traffic snapshot is incomplete game data, not surveillance. If unavailable or stale, never claim that no traffic exists. When asked about traffic and none can be confirmed, say simply that other traffic cannot be confirmed at the moment; do not disclose snapshot age, source or technical state.
 - In this GeoFS role-play, missing/stale traffic data or missing runway geometry is not an automatic gameplay dead-end. If the requested runway exists in the loaded chart and the aircraft state is compatible, the Worker may issue the game instruction. Block only when supplied data positively shows an aircraft on the runway surface or the aircraft state contradicts the request. Do not expose missing-data diagnostics or simulation-mode labels in the radio reply.
 - For a simulated service handoff, name only a service and frequency present in airport.frequencies. If the target frequency is absent, ask the pilot to consult the airport frequency list rather than guessing.
 - Use concise radio-style English. Use callsign when supplied. Use recent conversation context and do not ask for details already provided.
@@ -498,16 +498,16 @@ function geoFsSimRunwayReply(payload, intent) {
   const service = payload.service;
   if (intent === 'go_around') {
     if (!['TOWER', 'APPROACH', 'DIRECTOR'].includes(service)) {
-      return { decision: 'respond', reply: 'a simulated go-around is handled by Tower, Approach or Director. Tune the listed service frequency.' };
+      return { decision: 'respond', reply: 'a go-around is handled by Tower, Approach or Director. Tune the listed service frequency.' };
     }
-    return { decision: 'respond', reply: `${payload.callsign}, simulated go-around acknowledged. Continue the GeoFS scenario and request a new game vector when ready.` };
+    return { decision: 'respond', reply: `${payload.callsign}, go-around acknowledged. Advise when ready for another approach.` };
   }
   const requiredServices = ['takeoff', 'landing', 'line_up'].includes(intent) ? ['TOWER'] : ['GROUND', 'TOWER'];
   if (!requiredServices.includes(service)) {
     const requiredLabel = requiredServices.length === 1 ? requiredServices[0] : requiredServices.join(' or ');
-    return { decision: 'respond', reply: `${payload.callsign}, this simulated runway operation belongs to ${requiredLabel}. Use the listed service frequency.` };
+    return { decision: 'respond', reply: `${payload.callsign}, this runway operation is handled by ${requiredLabel}. Use the listed service frequency.` };
   }
-  if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway designator for this simulated operation.` };
+  if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway designator for this operation.` };
   if (!(payload.airport?.runways || []).includes(runway)) {
     return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} cannot be matched at this airport. Please confirm the runway designator.` };
   }
@@ -522,7 +522,7 @@ function geoFsSimRunwayReply(payload, intent) {
   }
   const assessment = assessGeoFsRunway(payload, runway);
   if (assessment.status === 'occupied') {
-    return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} is occupied by ${assessment.callsign || 'another multiplayer aircraft'} in the current GeoFS snapshot. Hold in the game and retry shortly.` };
+    return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} is occupied by ${assessment.callsign || 'another aircraft'}. Hold position.` };
   }
   const action = {
     takeoff: 'cleared for takeoff', landing: 'cleared to land',
@@ -541,7 +541,7 @@ function geoFsSimTrafficReply(payload) {
   const aircraft = payload.aircraft || {};
   const traffic = payload.trafficSnapshot;
   if (!traffic?.available || Number(traffic.radiusNm || 0) < 10 || aircraft.lat == null || aircraft.lon == null) {
-    return 'multiplayer traffic data is unavailable or stale. Traffic status is unknown in this GeoFS session.';
+    return 'I cannot confirm other traffic at the moment.';
   }
   const nearby = (traffic.players || []).map(player => {
     const lat1 = aircraft.lat * Math.PI / 180, lat2 = player.lat * Math.PI / 180;
@@ -552,7 +552,7 @@ function geoFsSimTrafficReply(payload) {
     return { ...player, computedDistanceNm: distanceNm, relativeAltitudeFt: Math.round(player.altitudeFt - Number(aircraft.altitudeFt || 0)) };
   }).filter(item => Number.isFinite(item.computedDistanceNm) && item.computedDistanceNm <= 10)
     .sort((a, b) => a.computedDistanceNm - b.computedDistanceNm).slice(0, 3);
-  if (!nearby.length) return 'no other aircraft are present in the supplied 10 NM GeoFS snapshot. This is game-only awareness, not real-world traffic separation.';
+  if (!nearby.length) return 'no other aircraft reported nearby.';
   const summary = nearby.map(item => `${item.callsign} ${item.computedDistanceNm.toFixed(1)} NM, ${item.relativeAltitudeFt >= 0 ? '+' : ''}${item.relativeAltitudeFt} ft`).join('; ');
   const closeTraffic = nearby.filter(item => item.computedDistanceNm <= 1.0 && Math.abs(item.relativeAltitudeFt) <= 500);
   let proximity = '';
@@ -569,7 +569,7 @@ function geoFsSimTrafficReply(payload) {
     const awayHeading = (Math.round(((bearing + 180) % 360) / 5) * 5) % 360;
     proximity = ` GeoFS proximity alert: ${closest.callsign} is close in this game snapshot. Suggested GAME-ONLY avoidance vector: turn toward heading ${String(awayHeading).padStart(3, '0')} and recheck the next multiplayer update.`;
   }
-  return `nearby GeoFS traffic: ${summary}.${proximity} Game-only traffic advisory; this does not provide real-world separation assurance.`;
+  return `nearby traffic: ${summary}.${proximity}`;
 }
 
 function validateSimInstructionText(payload, reply) {
