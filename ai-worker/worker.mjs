@@ -45,7 +45,7 @@ GROUND
 - Handle GeoFS startup, pushback, stand/parking, taxi routes and simulated runway crossings.
 - For taxi-to-runway, use only the deterministic chart route supplied by the client. A complete route ends at a charted hold; a partial route ends at a charted taxiway node near the runway. Never fabricate a taxiway or holding point.
 - A partial route is explicitly a game stop point, not a mapped holding point.
-- A simulated runway crossing/entry action is allowed only after the Worker's game traffic check returns clear. If busy or unknown, tell the pilot to hold in the simulation.
+- A simulated runway crossing/entry action is blocked when the available GeoFS snapshot positively shows an aircraft on the runway surface. If the snapshot or runway geometry is missing or stale, use the permissive gameplay fallback and clearly state that runway occupancy was not fully checked; nearby traffic off the runway produces a caution.
 - Takeoff, landing and line-up operations belong to Tower.
 
 RAMP
@@ -998,3 +998,104 @@ export default {
 
       let rate;
       try { rate = await checkRateLimit(request, env, checked.value.pilotId); }
+      catch (error) {
+        console.error('[GeoFS AI] Rate limiter unavailable:', error);
+        return jsonResponse({ error: 'AI service is temporarily unavailable.' }, 503, origin);
+      }
+      if (!rate?.allowed) return jsonResponse({ error: rate?.reason || 'AI request limit reached.' }, 429, origin);
+
+      try {
+        const { parsed } = await callGemini(checked.value, env);
+        const result = enforceOutput(checked.value, parsed);
+        return jsonResponse({
+          ok: true, ...requestMeta, ...result,
+          routeVerified: checked.value.service === 'GROUND' ? checked.value.groundRoute.routeVerified : null,
+          routeLevel: checked.value.service === 'GROUND' ? checked.value.groundRoute.routeLevel : null,
+          routeReason: checked.value.service === 'GROUND' ? checked.value.groundRoute.reasonCode || null : null
+        }, 200, origin);
+      } catch (error) {
+        console.error('[GeoFS AI] Direct panel model request failed:', {
+          status: error?.status || 0,
+          message: cleanText(error?.message, 200),
+          detail: cleanText(error?.detail, 500)
+        });
+        const status = error?.status === 429 ? 429 : 502;
+        return jsonResponse({ error: 'AI response generation failed.' }, status, origin);
+      }
+    }
+
+    if (url.pathname === '/v1/connect' && request.method === 'GET') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return jsonResponse({ error: 'WebSocket upgrade required.' }, 426, origin);
+      }
+      const recipientId = cleanText(url.searchParams.get('recipientId'), 16).toLowerCase();
+      if (!/^[a-z0-9]{1,16}$/.test(recipientId)) return jsonResponse({ error: 'Invalid recipient.' }, 400, origin);
+      if (!env.AI_PRIVATE_CHANNEL) return jsonResponse({ error: 'Private AI channel is not configured.' }, 503, origin);
+      const id = env.AI_PRIVATE_CHANNEL.idFromName('global-private-ai-voice');
+      return env.AI_PRIVATE_CHANNEL.get(id).fetch(request);
+    }
+
+    if (url.pathname === '/v1/deliver' && request.method === 'POST') {
+      if (!env.AI_PRIVATE_CHANNEL) return jsonResponse({ error: 'Private AI channel is not configured.' }, 503, origin);
+      const contentLength = Number(request.headers.get('Content-Length') || 0);
+      if (contentLength > 4096) return jsonResponse({ error: 'Private delivery request too large.' }, 413, origin);
+      let bodyText;
+      try { bodyText = await request.text(); } catch { return jsonResponse({ error: 'Unable to read private delivery request.' }, 400, origin); }
+      if (new TextEncoder().encode(bodyText).length > 4096) return jsonResponse({ error: 'Private delivery request too large.' }, 413, origin);
+      let raw;
+      try { raw = JSON.parse(bodyText); } catch { return jsonResponse({ error: 'Malformed private delivery JSON.' }, 400, origin); }
+      const checked = validatePrivateDelivery(raw);
+      if (!checked.ok) return jsonResponse({ error: checked.error }, 400, origin);
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const ipHash = await sha256Hex(ip);
+      const id = env.AI_PRIVATE_CHANNEL.idFromName('global-private-ai-voice');
+      const stub = env.AI_PRIVATE_CHANNEL.get(id);
+      const internal = new Request('https://private-channel/v1/push', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...checked.value, ipHash })
+      });
+      const result = await stub.fetch(internal);
+      const payload = await result.json().catch(() => ({ ok: false, error: 'Private channel returned an invalid response.' }));
+      return jsonResponse(payload, result.status, origin);
+    }
+
+    if (url.pathname !== '/v1/respond' || request.method !== 'POST') {
+      return jsonResponse({ error: 'Not found.' }, 404, origin);
+    }
+    const contentLength = Number(request.headers.get('Content-Length') || 0);
+    if (contentLength > MAX_BODY_BYTES) return jsonResponse({ error: 'Request too large.' }, 413, origin);
+    let bodyText;
+    try { bodyText = await request.text(); } catch { return jsonResponse({ error: 'Unable to read request.' }, 400, origin); }
+    if (new TextEncoder().encode(bodyText).length > MAX_BODY_BYTES) return jsonResponse({ error: 'Request too large.' }, 413, origin);
+    let raw;
+    try { raw = JSON.parse(bodyText); } catch { return jsonResponse({ error: 'Malformed JSON.' }, 400, origin); }
+    const checked = validatePayload(raw);
+    if (!checked.ok) return jsonResponse({ error: checked.error }, 400, origin);
+    if (needsHumanEmergency(checked.value.pilotMessage)
+          || needsHumanRunwayOperation(checked.value.pilotMessage)) {
+      return jsonResponse({ decision: 'human_required', reply: '' }, 200, origin);
+    }
+
+    let rate;
+    try { rate = await checkRateLimit(request, env, checked.value.pilotId); }
+    catch (error) {
+      console.error('[GeoFS AI] Rate limiter unavailable:', error);
+      return jsonResponse({ error: 'AI service is temporarily unavailable.' }, 503, origin);
+    }
+    if (!rate?.allowed) return jsonResponse({ error: rate?.reason || 'AI request limit reached.' }, 429, origin);
+
+    try {
+      const { parsed } = await callGemini(checked.value, env);
+      const result = enforceOutput(checked.value, parsed);
+      return jsonResponse(result, 200, origin);
+    } catch (error) {
+      console.error('[GeoFS AI] Model request failed:', {
+        status: error?.status || 0,
+        message: cleanText(error?.message, 200),
+        detail: cleanText(error?.detail, 500)
+      });
+      const status = error?.status === 429 ? 429 : 502;
+      return jsonResponse({ error: 'AI response generation failed.' }, status, origin);
+    }
+  }
+};
