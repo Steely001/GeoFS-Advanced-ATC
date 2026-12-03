@@ -16,8 +16,8 @@ function finite(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
 }
 function validRunway(value) {
-  const runway = text(value, 6).toUpperCase();
-  return /^[0-9]{1,2}[LRC]?$/.test(runway) ? runway : '';
+  const runway = text(value, 6).toUpperCase().match(/^([0-9]{1,2})([LRC])?$/);
+  return runway ? String(Number(runway[1])).padStart(2, '0') + (runway[2] || '') : '';
 }
 function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
 
@@ -160,10 +160,18 @@ export class GeoFSAirportTrafficCoordinator {
           return { ok: true, available: true, icao, throttled: true, trafficAvailable: false, conflicts: [], sequences: [], ownQueues: [] };
         }
         state.heartbeatAt[pilotId] = now;
+        for (const [id, at] of Object.entries(state.heartbeatAt)) {
+          if (now - Number(at) > 3_600_000) delete state.heartbeatAt[id];
+        }
       }
       const previousOwn = state.tracks['pilot:' + pilotId];
       if (ownTrack) state.tracks[ownTrack.key] = ownTrack;
       if (heartbeat) {
+        if (ownTrack) {
+          for (const active of Object.values(state.active)) {
+            if (active.pilotId === pilotId) active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+          }
+        }
         for (const [key, queued] of Object.entries(state.requests)) {
           if (queued.pilotId !== pilotId) continue;
           const activeForPilot = state.active[queued.runway]?.pilotId === pilotId;
@@ -228,11 +236,16 @@ export class GeoFSAirportTrafficCoordinator {
             if (item.pilotId === pilotId && key !== requestKey) delete state.requests[key];
           }
           const existing = state.requests[requestKey];
-          state.requests[requestKey] = {
-            pilotId, callsign, runway, kind: queueKind,
-            requestedAt: existing?.requestedAt || now,
-            lastSeenAt: now
-          };
+          const runwayQueueSize = Object.values(state.requests).filter(item => item.runway === runway).length;
+          if (!existing && runwayQueueSize >= MAX_QUEUE_PER_RUNWAY) {
+            blockReason = 'sequence_full';
+          } else {
+            state.requests[requestKey] = {
+              pilotId, callsign, runway, kind: queueKind,
+              requestedAt: existing?.requestedAt || now,
+              lastSeenAt: now
+            };
+          }
           const queue = Object.entries(state.requests)
             .filter(([, item]) => item.runway === runway)
             .sort((a, b) => Number(a[1].requestedAt) - Number(b[1].requestedAt));
