@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.28.2.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.28.3.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -50,3 +50,12 @@ assert.doesNotMatch(source, /Cloudflare AI ONLINE/i, 'The old Cloudflare online 
 
 assert.ok(!source.includes('airport airport ATC frequency'), 'No duplicated status label');
 console.log('PASS: 14 client service profiles, human-presence normalization, per-service chart gating and conversation context.');
+assert.match(source, /function getValidatedAiHandoff\(handoff, airport, currentService\)/,
+  'The client must validate a handoff against the loaded airport frequency directory');
+assert.match(source, /async function tuneNativeCom1Frequency\(frequencyValue\)/,
+  'The client must tune the native GeoFS COM1 radio');
+assert.match(source, /updateAiPilotPanelFrequency\(handoffTarget\.frequency, icao\)/,
+  'A successful handoff must update the active AI frequency and preserve the current airport');
+assert.match(source, /getValidatedAiHandoff\(normalizedResult\.handoff, airport, service\)/,
+  'Only a validated Worker handoff may change COM1');
+console.log('PASS: native COM1 handoff validation and automatic frequency switching.');
