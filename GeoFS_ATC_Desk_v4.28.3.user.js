@@ -315,6 +315,7 @@
     aiPilotAirportContextAt: 0,
     aiPilotAirportContextTimer: null,
     aiPilotManualIcao: '',
+    aiPilotPreferredStationIcao: '',
     aiPilotAirportLocations: null,
     aiPilotAirportLocationsPromise: null,
     aiWorkerHealthTimer: null,
@@ -3707,7 +3708,25 @@
 
   function updateAiPilotPanelFrequency(frequencyValue, preferredIcao = '') {
     const frequency = normalizeComFrequency(frequencyValue || '');
-    if (frequency === state.aiPanelLastFrequency) return;
+    const changed = frequency !== state.aiPanelLastFrequency;
+    if (preferredIcao) state.aiPilotPreferredStationIcao = clean(preferredIcao).toUpperCase();
+    else if (changed) state.aiPilotPreferredStationIcao = '';
+    if (!changed) {
+      // A COM monitor may notice the physical tune just before the handoff code.
+      // Queue a preferred-airport refresh after any in-flight auto-detection finishes.
+      if (preferredIcao && PAGE_MODE === 'sim') {
+        const refreshPreferred = () => {
+          if (getNativeCom1Frequency() !== frequency) return;
+          if (state.aiPilotAirportContext?.icao !== state.aiPilotPreferredStationIcao) {
+            void refreshAiPilotStationContext(true, state.aiPilotPreferredStationIcao);
+          }
+        };
+        if (state.aiPilotAirportContextPromise) {
+          void state.aiPilotAirportContextPromise.then(refreshPreferred, refreshPreferred);
+        } else refreshPreferred();
+      }
+      return;
+    }
     state.aiPanelLastFrequency = frequency;
     state.aiPanelMode = 'unknown';
     state.aiPanelHumanOwnerKey = '';
@@ -3892,7 +3911,7 @@
       let found = null;
       // Automatic mode chooses the nearest airport matching COM1. Only an
       // explicit ICAO entered in this panel may override geographic matching.
-      const preferredIcao = clean(preferredIcaoOverride || state.aiPilotManualIcao).toUpperCase();
+      const preferredIcao = clean(preferredIcaoOverride || state.aiPilotManualIcao || state.aiPilotPreferredStationIcao).toUpperCase();
       if (/^[A-Z0-9]{4}$/.test(preferredIcao)) {
         const channel = (frequencyDb.get(preferredIcao) || []).find(item => item.frequency === frequency && AI_ATC_SUPPORTED_SERVICES.has(String(item.service || '').toUpperCase()));
         if (channel) {
