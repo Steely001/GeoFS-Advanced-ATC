@@ -13,6 +13,11 @@
 - Added a `workerBuild` marker to the Worker health check and AI request responses to make stale Cloudflare deployments easy to identify.
 - Made the AI role-play tone more cooperative and less procedural for ordinary requests; it reuses supplied context, avoids repetitive questions and prefers concise, useful next steps. Runway clearance decisions remain deterministic.
 
+## Worker 4.28.3 follow-up
+
+- Exposes `workerBuild: "4.28.3"` on `/health` and AI responses, so the active Cloudflare deployment can be distinguished from older Worker builds.
+- Keeps the Tampermonkey userscript at 4.28.2; only the Worker component has a separate follow-up build.
+
 ## Scope
 
 All instructions remain fictional GeoFS role-play. Permissive fallback is only for gameplay and does not provide real-world runway, traffic or separation assurance.
