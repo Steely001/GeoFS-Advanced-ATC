@@ -445,6 +445,27 @@ for (const [index, pilotMessage] of [
   assert.equal(json.handoff, undefined);
   assert.match(json.reply, /DIRECTOR is not available/i);
 }
+// A go-around sent on Ground is handed to the first suitable listed service.
+{
+  const { status, json } = await call('/v1/request', {
+    requestId: 'handoff-ground-go-around', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'GROUND', frequency: '121.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Ground, go-around runway 09L.', conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 2500, speedKnots: 95, heading: 90, onGround: false },
+    distanceFromAirportNm: 2,
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L'], taxiways: [], gates: [], holdingPoints: [], metar: '', frequencies: [
+      { service: 'GROUND', frequency: '121.900', description: 'Ground' },
+      { service: 'TOWER', frequency: '118.700', description: 'Tower' }
+    ] },
+    trafficSnapshot: { available: false, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.workerBuild, '4.28.5');
+  assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
+  assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
+}
 // Director is a distinct supported service and may issue bounded game-only terminal vectors.
 {
   nextModelDecision = { decision: 'respond', reply: 'N123AB, turn heading 110 and maintain 4000 ft.' };
