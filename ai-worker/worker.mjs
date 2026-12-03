@@ -324,23 +324,81 @@ function validatePrivateDelivery(input) {
   const icao = cleanText(input.icao, 4).toUpperCase();
   const service = cleanText(input.service, 12).toUpperCase();
   const author = cleanText(input.author || `AI ${service}`, 24);
+  const messageType = cleanText(input.messageType || 'GAF_AI_VOICE', 24).toUpperCase();
+  const mode = cleanText(input.mode || 'AI', 16).toUpperCase();
+  const speak = input.speak === true;
+  const suggestedFrequency = cleanText(input.suggestedFrequency || '', 8);
   if (!/^[a-z0-9]{1,16}$/.test(recipientId)) return { ok: false, error: 'Invalid private recipient.' };
   if (!messageId) return { ok: false, error: 'Missing private message ID.' };
   if (!/^1\d\d\.\d{3}$/.test(frequency)) return { ok: false, error: 'Invalid private COM frequency.' };
   if (!text || text.length < 2) return { ok: false, error: 'Private AI message is empty.' };
   if (!/^[A-Z0-9]{4}$/.test(icao) || !['GROUND', 'TOWER'].includes(service)) return { ok: false, error: 'Invalid private ATC station.' };
-  return { ok: true, value: { recipientId, messageId, frequency, text, icao, service, author } };
+  if (!['GAF_AI_VOICE', 'GAF_AI_PANEL'].includes(messageType)) return { ok: false, error: 'Invalid private message type.' };
+  if (!['AI', 'HUMAN', 'HUMAN_REQUIRED'].includes(mode)) return { ok: false, error: 'Invalid private panel mode.' };
+  if (suggestedFrequency && !/^1\d\d\.\d{3}$/.test(suggestedFrequency)) return { ok: false, error: 'Invalid suggested COM frequency.' };
+  return { ok: true, value: { recipientId, messageId, frequency, text, icao, service, author, messageType, mode, speak, suggestedFrequency } };
 }
 
-// A single Durable Object owns the private voice channel. WebSocket connections
-// are tagged by pseudonymous GeoFS recipient ID; AI replies are sent only to
-// sockets carrying the matching tag. A short in-memory/persisted queue covers
-// the small race where the AI reply arrives just before the pilot connects.
+function validateDispatcherRequest(input) {
+  if (!isObject(input)) return { ok: false, error: 'AI panel request must be a JSON object.' };
+  const recipientId = cleanText(input.recipientId, 16).toLowerCase();
+  const pilotId = cleanText(input.pilotId, 32);
+  const requestId = cleanText(input.requestId, 180);
+  const frequency = cleanText(input.frequency, 8);
+  const callsign = cleanText(input.callsign || 'Aircraft', 24);
+  const text = cleanText(input.text, 220);
+  if (!/^[a-z0-9]{1,16}$/.test(recipientId)) return { ok: false, error: 'Invalid pilot recipient.' };
+  if (!/^[a-z0-9_-]{1,32}$/i.test(pilotId)) return { ok: false, error: 'Invalid simulator pilot identity.' };
+  if (!requestId) return { ok: false, error: 'Missing AI panel request ID.' };
+  if (!/^1\d\d\.\d{3}$/.test(frequency)) return { ok: false, error: 'Tune a valid COM frequency first.' };
+  if (text.length < 3) return { ok: false, error: 'AI panel request is too short.' };
+  return { ok: true, value: { recipientId, pilotId, requestId, frequency, callsign, text } };
+}
+
+// A single Durable Object owns the private AI transport. Pilot WebSockets are
+// tagged by pseudonymous recipient ID; Live Map Dispatcher WebSockets use the
+// dispatcher tag. 4.26.1 requests are processed by this Worker directly; the
+// dispatcher socket remains only for legacy compatibility with older clients.
 export class GeoFSAiPrivateChannel {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
 
   async fetch(request, env = this.env) {
     const url = new URL(request.url);
+    if (url.pathname === '/v1/dispatcher/connect' && request.method === 'GET') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket upgrade required.', { status: 426 });
+      const existing = this.ctx.getWebSockets('dispatcher') || [];
+      if (existing.length >= 24) return new Response('Too many AI dispatcher sessions.', { status: 429 });
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], ['dispatcher']);
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+
+    if (url.pathname === '/v1/dispatch' && request.method === 'POST') {
+      let input;
+      try { input = await request.json(); } catch { return Response.json({ ok: false, error: 'Malformed AI panel request.' }, { status: 400 }); }
+      const checked = validateDispatcherRequest(input);
+      if (!checked.ok) return Response.json({ ok: false, error: checked.error }, { status: 400 });
+      const value = checked.value;
+      const now = Date.now();
+      const rateState = await this.ctx.storage.get('dispatcher-rate-state') || { lastByRecipient: {} };
+      rateState.lastByRecipient ||= {};
+      const lastAt = Number(rateState.lastByRecipient[value.recipientId] || 0);
+      if (now - lastAt < 3000) return Response.json({ ok: false, error: 'Please wait before sending another AI panel request.' }, { status: 429 });
+      const sockets = this.ctx.getWebSockets('dispatcher') || [];
+      let dispatched = 0;
+      const message = { type: 'GAF_AI_PANEL_REQUEST', ...value, sentAt: now, expiresAt: now + PRIVATE_MESSAGE_TTL_MS };
+      for (const socket of sockets) {
+        try {
+          if (socket.readyState === 1) { socket.send(JSON.stringify(message)); dispatched++; }
+        } catch (_) { /* a closing dispatcher socket will reconnect */ }
+      }
+      if (!dispatched) return Response.json({ ok: false, error: 'No Live Map AI Dispatcher channel is connected. Keep the airport Live Map open.' }, { status: 503 });
+      rateState.lastByRecipient[value.recipientId] = now;
+      for (const [id, at] of Object.entries(rateState.lastByRecipient)) if (now - Number(at) > 3_600_000) delete rateState.lastByRecipient[id];
+      await this.ctx.storage.put('dispatcher-rate-state', rateState);
+      return Response.json({ ok: true, dispatched });
+    }
+
     if (url.pathname === '/v1/connect' && request.method === 'GET') {
       const recipientId = cleanText(url.searchParams.get('recipientId'), 16).toLowerCase();
       if (!/^[a-z0-9]{1,16}$/.test(recipientId)) return new Response('Invalid recipient.', { status: 400 });
@@ -374,7 +432,7 @@ export class GeoFSAiPrivateChannel {
       if (!checked.ok) return Response.json({ ok: false, error: checked.error }, { status: 400 });
       const value = checked.value;
       const now = Date.now();
-      const message = { type: 'GAF_AI_VOICE', ...value, createdAt: now, expiresAt: now + PRIVATE_MESSAGE_TTL_MS };
+      const message = { type: value.messageType || 'GAF_AI_VOICE', ...value, createdAt: now, expiresAt: now + PRIVATE_MESSAGE_TTL_MS };
       const ipHash = cleanText(input.ipHash, 64) || 'unknown';
       const state = await this.ctx.storage.get('private-state') || {};
       const hourKey = Math.floor(now / 3_600_000);
@@ -447,9 +505,74 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
 
     if (isHealthCheck) {
-      const ready = Boolean(env.GEMINI_API_KEY && env.AI_RATE_LIMITER && env.AI_PRIVATE_CHANNEL);
-      return jsonResponse({ ok: ready, service: SERVICE_NAME, model: DEFAULT_MODEL, privateVoiceChannel: Boolean(env.AI_PRIVATE_CHANNEL) }, ready ? 200 : 503, origin);
+      // Direct panel requests need Gemini + the rate limiter, not a connected
+      // Live Map or the legacy Durable Object voice-delivery channel.
+      const panelReady = Boolean(env.GEMINI_API_KEY && env.AI_RATE_LIMITER);
+      return jsonResponse({
+        ok: panelReady, service: SERVICE_NAME, model: DEFAULT_MODEL,
+        privateVoiceChannel: Boolean(env.AI_PRIVATE_CHANNEL),
+        privatePanelChannel: panelReady
+      }, panelReady ? 200 : 503, origin);
     }
+    if (url.pathname === '/v1/dispatcher/connect' && request.method === 'GET') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return jsonResponse({ error: 'WebSocket upgrade required.' }, 426, origin);
+      if (!env.AI_PRIVATE_CHANNEL) return jsonResponse({ error: 'Private AI dispatcher channel is not configured.' }, 503, origin);
+      const id = env.AI_PRIVATE_CHANNEL.idFromName('global-private-ai-voice');
+      return env.AI_PRIVATE_CHANNEL.get(id).fetch(request);
+    }
+
+    if (url.pathname === '/v1/request' && request.method === 'POST') {
+      // 4.26.1: process the request inside Cloudflare. No Live Map browser
+      // socket is required to act as the airport AI Dispatcher.
+      const contentLength = Number(request.headers.get('Content-Length') || 0);
+      if (contentLength > MAX_BODY_BYTES) return jsonResponse({ error: 'AI panel request too large.' }, 413, origin);
+      let bodyText;
+      try { bodyText = await request.text(); }
+      catch { return jsonResponse({ error: 'Unable to read AI panel request.' }, 400, origin); }
+      if (new TextEncoder().encode(bodyText).length > MAX_BODY_BYTES) {
+        return jsonResponse({ error: 'AI panel request too large.' }, 413, origin);
+      }
+      let raw;
+      try { raw = JSON.parse(bodyText); }
+      catch { return jsonResponse({ error: 'Malformed AI panel request.' }, 400, origin); }
+      const checked = validatePayload(raw);
+      if (!checked.ok) return jsonResponse({ error: checked.error }, 400, origin);
+      if (!checked.value.requestId) return jsonResponse({ error: 'Missing AI panel request ID.' }, 400, origin);
+
+      const requestMeta = {
+        requestId: checked.value.requestId,
+        icao: checked.value.icao,
+        service: checked.value.service,
+        frequency: checked.value.frequency
+      };
+      if (needsHumanEmergency(checked.value.pilotMessage)
+          || (checked.value.service === 'TOWER' && needsHumanTower(checked.value.pilotMessage))) {
+        return jsonResponse({ ok: true, ...requestMeta, decision: 'human_required', reply: '' }, 200, origin);
+      }
+
+      let rate;
+      try { rate = await checkRateLimit(request, env, checked.value.pilotId); }
+      catch (error) {
+        console.error('[GeoFS AI] Rate limiter unavailable:', error);
+        return jsonResponse({ error: 'AI service is temporarily unavailable.' }, 503, origin);
+      }
+      if (!rate?.allowed) return jsonResponse({ error: rate?.reason || 'AI request limit reached.' }, 429, origin);
+
+      try {
+        const { parsed } = await callGemini(checked.value, env);
+        const result = enforceOutput(checked.value, parsed);
+        return jsonResponse({ ok: true, ...requestMeta, ...result }, 200, origin);
+      } catch (error) {
+        console.error('[GeoFS AI] Direct panel model request failed:', {
+          status: error?.status || 0,
+          message: cleanText(error?.message, 200),
+          detail: cleanText(error?.detail, 500)
+        });
+        const status = error?.status === 429 ? 429 : 502;
+        return jsonResponse({ error: 'AI response generation failed.' }, status, origin);
+      }
+    }
+
     if (url.pathname === '/v1/connect' && request.method === 'GET') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return jsonResponse({ error: 'WebSocket upgrade required.' }, 426, origin);
