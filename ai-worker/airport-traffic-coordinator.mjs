@@ -275,7 +275,7 @@ export class GeoFSAirportTrafficCoordinator {
       }
 
       const conflicts = [];
-      if (ownTrack && snapshotFresh) {
+      if (ownTrack) {
         for (const track of Object.values(state.tracks)) {
           if (!track || track.pilotId === pilotId || track.key === ownTrack.key
               || now - Number(track.updatedAt || 0) > 15_000) continue;
