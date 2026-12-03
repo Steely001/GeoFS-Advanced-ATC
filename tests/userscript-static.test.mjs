@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.28.2.user.js', import.meta.url), 'utf8');
+const services = [
+  'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
+  'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
+];
+const setMatch = source.match(/const AI_ATC_SUPPORTED_SERVICES = new Set\(\[([\s\S]*?)\]\);/);
+assert.ok(setMatch, 'AI service set should exist');
+for (const service of services) assert.ok(setMatch[1].includes(`'${service}'`), `Missing client service ${service}`);
+const profilesMatch = source.match(/const AI_ATC_SERVICE_PROFILES = Object\.freeze\(\{([\s\S]*?)\n  \}\);/);
+assert.ok(profilesMatch, 'Service profiles should exist');
+for (const service of services) {
+  const key = service.includes(' ') ? `'${service}'` : service;
+  assert.ok(profilesMatch[1].includes(`${key}:`), `Missing software profile ${service}`);
+}
+assert.match(source, /function atcPresenceStationKey\(station\)[\s\S]*?atcPresenceServiceName\(station\.service\)/,
+  'Human-owner lookup must normalize the service key, including Flight Service and Radio Outlet');
+assert.match(source, /\.slice\(-9, -1\)[\s\S]*?role: entry\.kind === 'pilot' \? 'user' : 'model'/,
+  'AI panel should send recent same-frequency conversation context');
+assert.match(source, /profile\.requiresChart && !chart/,
+  'Only chart-dependent services should be blocked when no chart is available');
+assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
+  'Pilot requests must be explicitly marked as GeoFS-only simulation');
+assert.match(source, /trafficSnapshot: getGeoFsSimulationTrafficSnapshot\(liveAircraft\)/,
+  'AI request must include the current GeoFS multiplayer traffic snapshot');
+assert.match(source, /runwayGeometry/,
+  'AI request must include chart runway geometry for simulation traffic checks');
+assert.match(source, /frequencies,/,
+  'AI airport context must include listed frequencies for simulated handoffs');
+assert.match(source, /freshMultiplayerData/,
+  'Traffic snapshot must be based on recent multiplayer updates');
+assert.doesNotMatch(source, /SIMULATION ONLY · NOT REAL ATC|CLOUDFLARE AI ONLINE|GeoFS SIM ATC · PRIVATE CHANNEL/i,
+  'The requested diagnostic and brand banners must not appear in the visible UI');
+assert.match(source, /UNIC:\s*\{ service: 'UNICOM'/, 'UNIC aliases must map to UNICOM');
+assert.match(source, /APN:\s*\{ service: 'RAMP'/, 'APN aliases must map to Ramp');
+assert.match(source, /WX:\s*\{ service: 'WEATHER'/, 'WX aliases must map to Weather');
+assert.match(source, /APPCH:\s*\{ service: 'APPROACH'/, 'Approach aliases must be recognized');
+assert.match(source, /Not listed in OurAirports:/, 'Missing service frequencies must be explicitly reported');
+assert.match(source, /if \(!unique\.has\(item\.service\)\) unique\.set\(item\.service, item\)/, 'Only one canonical frequency per service must be retained');
+assert.match(source, /DIR:\s*\{ service: 'DIRECTOR'/, 'Director frequency must map to its own service');
+assert.match(source, /getAtcPresenceOwner\(\{ icao, service: aiPresenceService\(service\), frequency \}\)/,
+  'The pilot-side request must check the human owner for the exact service/frequency');
+
+assert.doesNotMatch(source, /Roads baked into raster tiles cannot be isolated/i, 'Raster explanation must be absent from Live Map UI');
+assert.doesNotMatch(source, /Dark high-contrast style on/i, 'Radar diagnostic phrase must be absent from Live Map UI');
+assert.doesNotMatch(source, /Human ATC always has priority on the exact service\/frequency/i, 'Long ATC explanatory paragraph must be absent from Live Map UI');
+assert.doesNotMatch(source, /gaf20-theme-status|gaf20-theme-note|gaf24-ai-status|gaf23-atc-note/, 'Removed Live Map status nodes must not be created');
+assert.doesNotMatch(source, /Cloudflare AI ONLINE/i, 'The old Cloudflare online banner must not be present');
+
+assert.ok(!source.includes('airport airport ATC frequency'), 'No duplicated status label');
+console.log('PASS: 14 client service profiles, human-presence normalization, per-service chart gating and conversation context.');
