@@ -118,7 +118,9 @@ function validatePayload(input) {
     routeVerified: routeIn.routeVerified === true,
     runway: cleanText(routeIn.runway, 6).toUpperCase(),
     taxiways: Array.isArray(routeIn.taxiways) ? routeIn.taxiways.map(v => cleanText(v, 12).toUpperCase()).filter(Boolean).slice(0, 8) : [],
-    holdingPoint: cleanText(routeIn.holdingPoint, 48)
+    holdingPoint: cleanText(routeIn.holdingPoint, 48),
+    reasonCode: cleanText(routeIn.reasonCode, 48),
+    requestedStand: cleanText(routeIn.requestedStand, 12)
   };
   if (groundRoute.routeVerified && (!/^[0-9]{2}[LRC]?$/i.test(groundRoute.runway) || !groundRoute.taxiways.length)) {
     groundRoute.routeVerified = false;
@@ -166,7 +168,23 @@ function isOrdinaryGroundTaxiRequest(text) {
 function safeFallback(service, payload) {
   const call = payload.callsign ? `${payload.callsign}, ` : '';
   if (service === 'GROUND') {
-    return `${call}please confirm your current stand or gate and intended runway. Remain in position while a chart-verified route is checked.`;
+    const message = payload.pilotMessage || '';
+    const runwayMatch = message.match(/\b(?:runway|rwy)\s*(0?\d{1,2})\s*([LRC])?\b/i);
+    const runway = runwayMatch
+      ? `${String(Number(runwayMatch[1])).padStart(2, '0')}${String(runwayMatch[2] || '').toUpperCase()}`
+      : '';
+    const standMatch = message.match(/\b(?:stand|gate|parking(?:\s+stand)?)\s*(?:number|no\.?|#|at)?\s*([A-Z]?\d{1,4}[A-Z]?)\b/i);
+    const stand = payload.groundRoute?.requestedStand || (standMatch ? standMatch[1].toUpperCase() : '');
+    const reason = payload.groundRoute?.reasonCode || '';
+    if (!runway) return `${call}please confirm your intended runway. Remain in position; no taxi route has been verified.`;
+    if (reason === 'requested_stand_not_found') return `${call}runway ${runway} noted, but stand/gate ${stand || 'reported'} is not present in the loaded chart. Check its identifier and remain in position.`;
+    if (reason === 'aircraft_not_near_reported_stand' || reason === 'requested_stand_has_no_coordinates') return `${call}runway ${runway} noted, but the reported stand cannot be matched to the aircraft position. Confirm the stand/gate and remain in position.`;
+    if (reason === 'origin_not_connected_to_taxi_network') return `${call}runway ${runway} noted, but the aircraft position is not connected to the charted taxiway network. Confirm the charted stand/gate and remain in position.`;
+    if (reason === 'no_matching_holding_point' || reason === 'holding_point_not_connected') return `${call}runway ${runway} noted, but the chart has no verifiable holding point for it. No taxi route can be issued; remain in position.`;
+    if (reason === 'no_connected_path') return `${call}no connected taxiway path to runway ${runway} is present in the chart. No route can be verified; remain in position.`;
+    if (reason === 'no_named_taxiways') return `${call}a path exists, but its taxiways are not named clearly enough to report. No route can be verified; remain in position.`;
+    if (!stand) return `${call}runway ${runway} noted. Please provide your current stand or gate exactly as shown on the airport chart. Remain in position; no route is pending.`;
+    return `${call}stand ${stand} and runway ${runway} noted, but the charted route could not be verified from the current aircraft position. Remain in position; no taxi instruction is pending.`;
   }
   return `${call}request noted. A human Tower controller is required for runway instructions.`;
 }
@@ -256,8 +274,14 @@ async function callGemini(payload, env) {
 function enforceOutput(payload, modelOutput) {
   const service = payload.service;
   const message = payload.pilotMessage;
+  const ordinaryTaxiRouteRequest = service === 'GROUND'
+    && /\b(?:request\s+(?:a\s+)?taxi|taxi\s+to\s+(?:runway|rwy)|request\s+taxi\s+route|taxi\s+information)\b/i.test(message)
+    && !needsHumanGroundRunwayOperation(message) && !needsHumanEmergency(message);
   if (needsHumanEmergency(message) || (service === 'TOWER' && needsHumanTower(message))) {
     return { decision: 'human_required', reply: '' };
+  }
+  if (ordinaryTaxiRouteRequest && !payload.groundRoute.routeVerified) {
+    return { decision: 'respond', reply: safeFallback(service, payload) };
   }
   const decision = ['respond', 'ignore', 'human_required'].includes(modelOutput?.decision)
     ? modelOutput.decision : 'ignore';
@@ -582,7 +606,11 @@ export default {
       try {
         const { parsed } = await callGemini(checked.value, env);
         const result = enforceOutput(checked.value, parsed);
-        return jsonResponse({ ok: true, ...requestMeta, ...result }, 200, origin);
+        return jsonResponse({
+          ok: true, ...requestMeta, ...result,
+          routeVerified: checked.value.service === 'GROUND' ? checked.value.groundRoute.routeVerified : null,
+          routeReason: checked.value.service === 'GROUND' ? checked.value.groundRoute.reasonCode || null : null
+        }, 200, origin);
       } catch (error) {
         console.error('[GeoFS AI] Direct panel model request failed:', {
           status: error?.status || 0,
