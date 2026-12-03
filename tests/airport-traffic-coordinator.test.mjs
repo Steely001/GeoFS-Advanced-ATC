@@ -170,4 +170,20 @@ function base(pilotId, callsign, intent, runway = '09L') {
   assert.equal(clear.queueLength, 0);
 }
 
+// Heartbeats keep a queued pilot's position fresh without Gemini calls.
+{
+  const coordinator = createCoordinator();
+  const queued = await call(coordinator, base('pilot-hb', 'HB001', 'departure_sequence'));
+  assert.equal(queued.queuePosition, 1);
+
+  const heartbeat = base('pilot-hb', 'HB001', '');
+  heartbeat.heartbeat = true;
+  const refreshed = await call(coordinator, heartbeat);
+  assert.equal(refreshed.throttled, undefined);
+  assert.equal(refreshed.ownQueues[0].position, 1);
+
+  const tooSoon = await call(coordinator, heartbeat);
+  assert.equal(tooSoon.throttled, true);
+}
+
 console.log('PASS: airport FIFO sequencing, shared runway slot, phase-change release, runway occupancy, game conflict alerts and stale snapshot handling.');
