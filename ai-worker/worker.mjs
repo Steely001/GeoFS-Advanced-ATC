@@ -593,7 +593,7 @@ function geoFsSimRunwayReply(payload, intent, coordination = null) {
   return { decision: 'respond', reply: `${payload.callsign}, runway ${runway}; ${action}.${trafficCaution}${conflictCaution}` };
 }
 
-async function updateAirportTrafficCoordinator(env, payload, intent = '') {
+async function updateAirportTrafficCoordinator(env, payload, intent = '', heartbeat = false) {
   if (!env.AIRPORT_TRAFFIC_COORDINATOR) return { ok: false, available: false, reason: 'not_configured' };
   try {
     const id = env.AIRPORT_TRAFFIC_COORDINATOR.idFromName(payload.icao);
@@ -606,6 +606,7 @@ async function updateAirportTrafficCoordinator(env, payload, intent = '') {
         pilotId: payload.pilotId,
         callsign: payload.callsign,
         intent,
+        heartbeat,
         runway: parseRequestedRunway(payload.pilotMessage),
         aircraft: payload.aircraft,
         trafficSnapshot: payload.trafficSnapshot,
@@ -1054,6 +1055,36 @@ export default {
       if (!env.AI_PRIVATE_CHANNEL) return jsonResponse({ error: 'Private AI dispatcher channel is not configured.' }, 503, origin);
       const id = env.AI_PRIVATE_CHANNEL.idFromName('global-private-ai-voice');
       return env.AI_PRIVATE_CHANNEL.get(id).fetch(request);
+    }
+
+    if (url.pathname === '/v1/telemetry' && request.method === 'POST') {
+      const contentLength = Number(request.headers.get('Content-Length') || 0);
+      if (contentLength > MAX_BODY_BYTES) return jsonResponse({ error: 'Telemetry request too large.' }, 413, origin);
+      let bodyText;
+      try { bodyText = await request.text(); }
+      catch { return jsonResponse({ error: 'Unable to read telemetry request.' }, 400, origin); }
+      if (new TextEncoder().encode(bodyText).length > MAX_BODY_BYTES) {
+        return jsonResponse({ error: 'Telemetry request too large.' }, 413, origin);
+      }
+      let raw;
+      try { raw = JSON.parse(bodyText); }
+      catch { return jsonResponse({ error: 'Malformed telemetry request.' }, 400, origin); }
+      const checked = validatePayload(raw);
+      if (!checked.ok) return jsonResponse({ error: checked.error }, 400, origin);
+      if (checked.value.simulationMode !== 'GEOFS_ROLEPLAY') {
+        return jsonResponse({ error: 'Telemetry is available only for GeoFS role-play.' }, 400, origin);
+      }
+      const coordination = await updateAirportTrafficCoordinator(env, checked.value, '', true);
+      return jsonResponse({
+        ok: true, workerBuild: WORKER_BUILD,
+        icao: checked.value.icao,
+        coordinationAvailable: coordination?.available === true,
+        throttled: coordination?.throttled === true,
+        trafficAvailable: coordination?.trafficAvailable === true,
+        conflicts: coordination?.conflicts || [],
+        sequences: coordination?.sequences || [],
+        ownQueues: coordination?.ownQueues || []
+      }, 200, origin);
     }
 
     if (url.pathname === '/v1/request' && request.method === 'POST') {
