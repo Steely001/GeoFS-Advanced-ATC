@@ -4039,7 +4039,8 @@
 
     let distanceNm = Number(context.distanceNm);
     const airportLocation = context.airportLocation || {};
-    if (Number.isFinite(Number(airportLocation.lat)) && Number.isFinite(Number(airportLocation.lon))) {
+    if (airportLocation.lat != null && airportLocation.lon != null
+        && Number.isFinite(Number(airportLocation.lat)) && Number.isFinite(Number(airportLocation.lon))) {
       distanceNm = haversineNm(aircraft.lat, aircraft.lon, Number(airportLocation.lat), Number(airportLocation.lon));
     }
     if (!Number.isFinite(distanceNm) || distanceNm > profile.maxRangeNm
@@ -4109,7 +4110,7 @@
       const signature = ownQueues.map(item =>
         [item.runway, item.kind, item.position, item.total].join(':')).sort().join('|');
       const previousSignature = state.aiAirportCoordinationLastQueues.get(context.icao);
-      if (previousSignature != null && previousSignature !== signature) {
+      if (state.aiPanelMode !== 'human' && previousSignature != null && previousSignature !== signature) {
         const message = ownQueues.length
           ? 'Sequence update: ' + ownQueues.map(item =>
               'runway ' + item.runway + ', number ' + item.position + ' of ' + item.total + ' in the ' + item.kind + ' queue').join('; ') + '.'
