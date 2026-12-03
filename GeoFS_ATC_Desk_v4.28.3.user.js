@@ -4089,11 +4089,24 @@
           return;
         }
         const targetOwner = getAtcPresenceOwner({ icao, service: aiPresenceService(redirectService), frequency: target.frequency });
+        const handoffTarget = getValidatedAiHandoff({ service: redirectService, frequency: target.frequency }, airport, service);
         const message = targetOwner
-          ? `HUMAN ${redirectService} ACTIVE · ${targetOwner.callsign || targetOwner.controllerId}. Tune ${target.frequency} MHz and use the normal GeoFS multiplayer chat.`
-          : `This request belongs to ${redirectService}. Tune COM1 to ${target.frequency} MHz and repeat it in the AI ATC panel.`;
+          ? `HUMAN ${redirectService} ACTIVE · ${targetOwner.callsign || targetOwner.controllerId}.`
+          : `This request belongs to ${redirectService}.`;
         appendAiPilotPanelMessage(targetOwner ? `HUMAN ${redirectService}` : `AI ${service}`, message, frequency, targetOwner ? 'human' : 'assistant');
-        setAiPilotPanelStatus(message, targetOwner ? 'human' : 'wait');
+        if (handoffTarget && getNativeCom1Frequency() === frequency
+          && await tuneNativeCom1Frequency(handoffTarget.frequency)) {
+          updateAiPilotPanelFrequency(handoffTarget.frequency, icao);
+          setAiPilotPanelStatus(targetOwner
+            ? `COM1 switched to ${redirectService} ${target.frequency} MHz · human controller active. Use GeoFS multiplayer chat.`
+            : `COM1 switched automatically to ${redirectService} ${target.frequency} MHz. Continue in the AI panel.`,
+            targetOwner ? 'human' : 'ok');
+        } else {
+          const fallback = targetOwner
+            ? `HUMAN ${redirectService} is active. Tune COM1 to ${target.frequency} MHz and use GeoFS multiplayer chat.`
+            : `Switch COM1 to ${target.frequency} MHz for ${redirectService}, then continue in the AI panel.`;
+          setAiPilotPanelStatus(fallback, targetOwner ? 'human' : 'warn');
+        }
         state.aiPanelMode = targetOwner ? 'human' : 'ai';
         return;
       }
