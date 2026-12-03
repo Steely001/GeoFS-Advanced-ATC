@@ -3920,7 +3920,7 @@
           const distanceNm = airport ? haversineNm(aircraft.lat, aircraft.lon, airport.lat, airport.lon) : Infinity;
           // A manually entered ICAO is an explicit choice. A remembered airport is
           // only a hint; do not let an old airport override a closer matching frequency.
-          if (state.aiPilotManualIcao || (airport && distanceNm <= 25)) {
+          if (state.aiPilotManualIcao || preferredIcaoOverride || (airport && distanceNm <= 25)) {
             found = { icao: preferredIcao, channel, airport: airport || { icao: preferredIcao, name: preferredIcao, lat: aircraft.lat, lon: aircraft.lon }, distanceNm: Number.isFinite(distanceNm) ? distanceNm : 0 };
           }
         }
