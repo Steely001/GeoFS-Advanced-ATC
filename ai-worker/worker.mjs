@@ -32,6 +32,9 @@ GROUND rules:
 - You may acknowledge a request, ask for a missing stand/gate or intended runway, or say to remain in the current position while information is checked.
 - Never invent or improvise a taxi route. A separate local chart-graph validator may provide a route marked routeVerified=true; the client, not you, constructs the route message from that validated data.
 - When routeVerified is false or absent, do not instruct the aircraft to taxi, push back, cross a runway or move to a runway. Ask for the missing information and tell the pilot to remain in position.
+- A normal request such as 'Ground, request taxi to runway 27' is a standard GROUND request. Do NOT choose human_required for ordinary taxi-to-runway, taxi-information, pushback, startup, stand or parking requests.
+- If routeVerified is true, the client will construct the route from the independently verified chart graph. If routeVerified is false, ask for the stand/gate and intended runway and tell the pilot to remain in position.
+- Use human_required on GROUND only for emergencies or explicit runway operations that require a human Tower controller, such as runway crossing, runway entry/vacating or line-up.
 - When routeVerified is true, keep your own reply to a short acknowledgement; the client will use the independently computed route.
 
 TOWER rules:
@@ -151,6 +154,15 @@ function needsHumanEmergency(text) {
   return /\b(?:MAYDAY|PAN[- ]PAN|EMERGENCY|DISTRESS)\b/i.test(text);
 }
 
+function needsHumanGroundRunwayOperation(text) {
+  return /\b(?:cross(?:ing)? runway|runway crossing|taxi across runway|enter runway|vacate runway|line[- ]?up|line up and wait|take[- ]?off clearance|landing clearance|go[- ]?around|cleared to land|cleared for takeoff)\b/i.test(text);
+}
+
+function isOrdinaryGroundTaxiRequest(text) {
+  return /\b(?:taxi|push\s?back|startup|start[- ]?up|parking|stand|gate)\b/i.test(text)
+    && !needsHumanEmergency(text) && !needsHumanGroundRunwayOperation(text);
+}
+
 function safeFallback(service, payload) {
   const call = payload.callsign ? `${payload.callsign}, ` : '';
   if (service === 'GROUND') {
@@ -250,7 +262,15 @@ function enforceOutput(payload, modelOutput) {
   const decision = ['respond', 'ignore', 'human_required'].includes(modelOutput?.decision)
     ? modelOutput.decision : 'ignore';
   if (decision === 'ignore') return { decision: 'ignore', reply: '' };
-  if (decision === 'human_required') return { decision: 'human_required', reply: '' };
+  if (decision === 'human_required') {
+    // Gemini can be over-cautious with an ordinary Ground taxi request.
+    // Normalize that response into the safe chart-verification fallback;
+    // only explicit runway operations/emergencies are handed to a human.
+    if (service === 'GROUND' && isOrdinaryGroundTaxiRequest(message)) {
+      return { decision: 'respond', reply: safeFallback(service, payload) };
+    }
+    return { decision: 'human_required', reply: '' };
+  }
 
   let reply = cleanText(modelOutput?.reply, MAX_REPLY_CHARS);
   if (!reply) return { decision: 'ignore', reply: '' };
@@ -546,7 +566,8 @@ export default {
         frequency: checked.value.frequency
       };
       if (needsHumanEmergency(checked.value.pilotMessage)
-          || (checked.value.service === 'TOWER' && needsHumanTower(checked.value.pilotMessage))) {
+          || (checked.value.service === 'TOWER' && needsHumanTower(checked.value.pilotMessage))
+          || (checked.value.service === 'GROUND' && needsHumanGroundRunwayOperation(checked.value.pilotMessage))) {
         return jsonResponse({ ok: true, ...requestMeta, decision: 'human_required', reply: '' }, 200, origin);
       }
 
@@ -621,7 +642,8 @@ export default {
     const checked = validatePayload(raw);
     if (!checked.ok) return jsonResponse({ error: checked.error }, 400, origin);
     if (needsHumanEmergency(checked.value.pilotMessage)
-        || (checked.value.service === 'TOWER' && needsHumanTower(checked.value.pilotMessage))) {
+          || (checked.value.service === 'TOWER' && needsHumanTower(checked.value.pilotMessage))
+          || (checked.value.service === 'GROUND' && needsHumanGroundRunwayOperation(checked.value.pilotMessage))) {
       return jsonResponse({ decision: 'human_required', reply: '' }, 200, origin);
     }
 
