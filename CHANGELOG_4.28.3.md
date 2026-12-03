@@ -7,7 +7,7 @@
 - The userscript validates the target against the airport context and automatically tunes the native GeoFS COM1 radio.
 - After tuning, the AI panel refreshes the active station context while preserving the airport used for the handoff.
 - If a service has no published frequency, no switch is performed. If GeoFS does not confirm the radio change, the pilot is told the exact listed frequency to select manually.
-- Added regression tests for Ground → Tower, Tower → Ground, canonical frequency selection and missing target services.
+- Added regression tests for Ground → Tower, Tower → Ground, Ground go-around redirects, canonical frequency selection and missing target services.
 
 ## Worker 4.28.5
 
