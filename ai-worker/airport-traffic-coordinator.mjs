@@ -48,7 +48,8 @@ function runwayProjection(track, runway) {
 function predictConflict(own, other) {
   if (!finite(own.lat) || !finite(own.lon) || !finite(own.altitudeFt)
       || !finite(other.lat) || !finite(other.lon) || !finite(other.altitudeFt)) return null;
-  if (own.onGround && other.onGround) return null;
+  if ((own.onGround === true && other.onGround !== false)
+      || (other.onGround === true && own.onGround !== false)) return null;
   const verticalFt = Math.abs(Number(other.altitudeFt) - Number(own.altitudeFt));
   if (verticalFt > GAME_CONFLICT_VERTICAL_FT) return null;
   const lat = (Number(own.lat) + Number(other.lat)) * 0.5 * Math.PI / 180;
@@ -83,6 +84,7 @@ function cleanState(state) {
   state.tracks = state.tracks && typeof state.tracks === 'object' ? state.tracks : {};
   state.requests = state.requests && typeof state.requests === 'object' ? state.requests : {};
   state.active = state.active && typeof state.active === 'object' ? state.active : {};
+  state.heartbeatAt = state.heartbeatAt && typeof state.heartbeatAt === 'object' ? state.heartbeatAt : {};
   return state;
 }
 
@@ -120,6 +122,7 @@ export class GeoFSAirportTrafficCoordinator {
     const pilotId = text(input?.pilotId, 32);
     const callsign = text(input?.callsign || 'Aircraft', 24);
     const intent = text(input?.intent, 24).toLowerCase();
+    const heartbeat = input?.heartbeat === true;
     const runway = validRunway(input?.runway);
     const allowedIntents = new Set(['', 'takeoff', 'landing', 'line_up', 'departure_sequence', 'arrival_sequence', 'cross', 'enter', 'vacate']);
     if (!/^[A-Z0-9]{4}$/.test(icao) || !/^[a-z0-9_-]{1,32}$/i.test(pilotId) || !allowedIntents.has(intent)) {
@@ -150,6 +153,13 @@ export class GeoFSAirportTrafficCoordinator {
 
     const result = await this.ctx.storage.transaction(async txn => {
       const state = cleanState(await txn.get('airport-traffic-state'));
+      if (heartbeat) {
+        const lastHeartbeatAt = Number(state.heartbeatAt[pilotId] || 0);
+        if (now - lastHeartbeatAt < 8000) {
+          return { ok: true, available: true, icao, throttled: true, trafficAvailable: false, conflicts: [], sequences: [], ownQueues: [] };
+        }
+        state.heartbeatAt[pilotId] = now;
+      }
       const previousOwn = state.tracks['pilot:' + pilotId];
       if (ownTrack) state.tracks[ownTrack.key] = ownTrack;
       for (const track of remoteTracks) state.tracks[track.key] = track;
@@ -293,6 +303,15 @@ export class GeoFSAirportTrafficCoordinator {
           next: items.slice(0, 3).map(item => ({ callsign: item.callsign, kind: item.kind }))
         };
       }).slice(0, 8);
+      const ownQueues = [];
+      for (const [sequenceRunway, items] of groupedSequences.entries()) {
+        items.sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt));
+        const position = items.findIndex(item => item.pilotId === pilotId);
+        if (position >= 0) ownQueues.push({
+          runway: sequenceRunway, kind: items[position].kind,
+          position: position + 1, total: items.length
+        });
+      }
 
       const allKeys = Object.keys(state.tracks);
       if (allKeys.length > MAX_TRACKS) {
@@ -302,7 +321,7 @@ export class GeoFSAirportTrafficCoordinator {
       await txn.put('airport-traffic-state', state);
       return {
         ok: true, available: true, icao, trafficAvailable: snapshotFresh,
-        queueKind, queuePosition, queueLength, queue, sequences,
+        queueKind, queuePosition, queueLength, queue, sequences, ownQueues,
         operationAllowed, blockReason, runwayOccupiedBy,
         activeOperation: (state.active[runway] || active) ? {
           callsign: (state.active[runway] || active).callsign,
