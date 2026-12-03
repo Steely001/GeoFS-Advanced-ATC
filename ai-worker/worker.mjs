@@ -493,6 +493,21 @@ function isSimSquawkRequest(text) {
   return /\b(?:squawk|transponder code|assign.*code)\b/i.test(text);
 }
 
+function geoFsSimHandoffReply(payload, targetService) {
+  const listed = (payload.airport?.frequencies || []).filter(item =>
+    item.service === targetService && /^1\d\d\.\d{3}$/.test(item.frequency || ''));
+  if (!listed.length) {
+    return { decision: 'respond', reply: `${payload.callsign || 'Aircraft'}, ${targetService} is not available at this airport.` };
+  }
+  const selected = listed[0];
+  const call = payload.callsign ? `${payload.callsign}, ` : '';
+  return {
+    decision: 'respond',
+    reply: `${call}contact ${targetService} on ${selected.frequency} MHz.`,
+    handoff: { service: targetService, frequency: selected.frequency }
+  };
+}
+
 function geoFsSimRunwayReply(payload, intent) {
   const runway = parseRequestedRunway(payload.pilotMessage);
   const service = payload.service;
@@ -504,8 +519,12 @@ function geoFsSimRunwayReply(payload, intent) {
   }
   const requiredServices = ['takeoff', 'landing', 'line_up'].includes(intent) ? ['TOWER'] : ['GROUND', 'TOWER'];
   if (!requiredServices.includes(service)) {
-    const requiredLabel = requiredServices.length === 1 ? requiredServices[0] : requiredServices.join(' or ');
-    return { decision: 'respond', reply: `${payload.callsign}, this runway operation is handled by ${requiredLabel}. Use the listed service frequency.` };
+    if (requiredServices.length === 1) return geoFsSimHandoffReply(payload, requiredServices[0]);
+    const preferred = ['TOWER', 'GROUND'].find(target => requiredServices.includes(target)
+      && (payload.airport?.frequencies || []).some(item => item.service === target));
+    if (preferred) return geoFsSimHandoffReply(payload, preferred);
+    const requiredLabel = requiredServices.join(' or ');
+    return { decision: 'respond', reply: `${payload.callsign}, this runway operation is handled by ${requiredLabel}.` };
   }
   if (!runway) return { decision: 'respond', reply: `${payload.callsign}, confirm the runway designator for this operation.` };
   if (!(payload.airport?.runways || []).includes(runway)) {
