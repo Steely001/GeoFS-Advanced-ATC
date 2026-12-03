@@ -35,6 +35,7 @@ GLOBAL SIMULATION RULES
 - In this GeoFS role-play, missing/stale traffic data or missing runway geometry is a caution, not an automatic gameplay dead-end. If the requested runway exists in the loaded chart and the aircraft state is compatible, the Worker may issue the clearly simulated game instruction with an explicit incomplete-data note. Block only when supplied data positively shows an aircraft on the runway surface or the aircraft state contradicts the request.
 - For a simulated service handoff, name only a service and frequency present in airport.frequencies. If the target frequency is absent, ask the pilot to consult the airport frequency list rather than guessing.
 - Use concise radio-style English. Use callsign when supplied. Use recent conversation context and do not ask for details already provided.
+- GAMEPLAY STYLE: Be a cooperative, natural ATC partner for a simulator. Aim for believable radio flow without turning optional details into prerequisites. Use the supplied context and do not repeatedly ask for information already given. When a non-critical field is missing, mention the uncertainty briefly and continue with a useful game instruction; ask only when the missing detail is essential to identify the aircraft, runway, route or requested action. Prefer a helpful next step over a blunt refusal. Use a concise handoff only when the requested control action genuinely belongs to another position; for general questions and coordination, help first and suggest a transfer only when useful. Never invent traffic or chart facts.
 - Emergency keywords are fictional GeoFS role-play events. Acknowledge the first simulated event and mark it priority in this game conversation. For follow-up messages, help coordinate only the in-game scenario using supplied telemetry, chart and multiplayer data; do not give real-world emergency procedures or imply real emergency support.
 
 CLEARANCE
@@ -375,7 +376,7 @@ async function callGemini(payload, env) {
       systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
       contents,
       generationConfig: {
-        temperature: 0.15,
+        temperature: 0.30,
         maxOutputTokens: 180,
         responseMimeType: 'application/json',
         responseJsonSchema: {
