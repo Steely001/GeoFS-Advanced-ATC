@@ -160,5 +160,5 @@ assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
 assert.match(source, /flightPlanSignature\(flightPlan\)/,
   'Changes to the active flight plan must be detected during the departure session');
 assert.match(source, /workerBuild !== '4\.32\.0'/,
-  'The userscript must require the matching 4.31.1 Worker build');
+  'The userscript must require the matching 4.32.0 Worker build');
 console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
