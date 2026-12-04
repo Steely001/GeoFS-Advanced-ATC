@@ -83,6 +83,7 @@ DEPARTURE
 
 CONTROL
 - You may issue GeoFS-only simulated en-route vectors, altitude assignments, squawk codes, traffic advisories and handoffs between listed services. Never invent an observed aircraft or destination waypoint.
+- When proactiveIntent is departure_control, continue the supplied GeoFS flight plan from its current active waypoint, respecting the route's altitude and speed targets. Confirm the departure phase is complete and give the next useful route-following vector without inventing a waypoint.
 
 ATIS / WEATHER / FLIGHT SERVICE / RADIO OUTLET
 - Summarize only supplied airport/METAR facts. Say when a fact is missing. Do not fabricate weather or QNH.
@@ -146,7 +147,7 @@ function validatePayload(input) {
   const pilotId = cleanText(input.pilotId, 16);
   const pilotMessage = cleanText(input.pilotMessage, 220);
   const callsign = cleanText(input.callsign, 24);
-  const proactiveIntent = ['traffic_avoidance', 'departure_ground', 'departure_tower', 'departure_initial', 'departure_waypoint'].includes(cleanText(input.proactiveIntent, 32))
+  const proactiveIntent = ['traffic_avoidance', 'approach_resume', 'departure_ground', 'departure_tower', 'departure_initial', 'departure_waypoint', 'departure_control'].includes(cleanText(input.proactiveIntent, 32))
     ? cleanText(input.proactiveIntent, 32) : '';
   if (!/^[A-Z0-9]{4}$/.test(icao)) return { ok: false, error: 'Invalid ICAO.' };
   if (!AI_SERVICES.has(service)) return { ok: false, error: 'Unsupported ATC service.' };
