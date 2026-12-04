@@ -143,6 +143,6 @@ assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
   'A partial taxi route must stop short instead of implying a runway holding point');
 assert.match(source, /flightPlanSignature\(flightPlan\)/,
   'Changes to the active flight plan must be detected during the departure session');
-assert.match(source, /workerBuild !== '4\\.31\\.0'/,
+assert.match(source, /workerBuild !== '4\.31\.0'/,
   'The userscript must require the matching 4.31.0 Worker build');
 console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
