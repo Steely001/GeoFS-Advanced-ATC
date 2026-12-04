@@ -123,6 +123,12 @@ assert.match(source, /flightPlan: getLocalAiFlightPlanData\(\)/,
   'The flight plan must be included in normal AI requests');
 assert.match(source, /function deriveFlightPlanDepartureRunway\(plan, chart, waypointType = 'DPT'\)/,
   'Departure and arrival runways should be derived from DPT/DST flight-plan waypoints and chart geometry');
+assert.match(source, /function deriveMetarDepartureRunway\(chart, metar, aircraft\)/,
+  'When no flight plan is loaded, a departure runway may be selected only from a clear METAR wind and chart geometry');
+assert.match(source, /sendAiDepartureSetupPrompt\([\s\S]*?Please confirm the intended runway/,
+  'The pilot must receive one proactive clarification when neither the flight plan nor METAR identifies a runway');
+assert.doesNotMatch(source, /!flightPlan\?\.available \|\| !stationContext\.chart/,
+  'A loaded flight plan is preferred but must not be a hard prerequisite for Ground departure assistance');
 assert.match(source, /async function sendProactiveAiPanelRequest\(proactiveIntent, pilotMessage, options = \{\}\)/,
   'The pilot client must support automatic Worker requests without manual pilot prompts');
 assert.match(source, /AI_TRAFFIC_VECTOR_COOLDOWN_MS = 5 \* 60 \* 1000/,
