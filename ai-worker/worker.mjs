@@ -1043,7 +1043,7 @@ function buildTrafficAvoidanceOutput(payload) {
     });
     if (!improvements.every(value => Number.isFinite(value) && value >= 0.08)) continue;
     const score = Math.min(...improvements) - turn * 0.0005;
-    if (score > bestScore) {
+    if (score > bestScore + 1e-9) {
       bestScore = score;
       bestHeading = candidate;
     }
