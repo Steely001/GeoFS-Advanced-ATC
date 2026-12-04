@@ -4,12 +4,12 @@
 
 GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with multiplayer chat, frequency-aware virtual COM, airport surface diagrams, METAR/ATIS tools, radar data blocks and range-and-bearing measurements.
 
-> **Current userscript:** `4.29.2`  
-> **Current AI Worker build:** `4.29.2`  
+> **Current userscript:** `4.30.0`  
+> **Current AI Worker build:** `4.30.0`  
 > **Target platform:** GeoFS **Beta 4.0**  
 > **Userscript manager:** Tampermonkey  
 > **Project scope:** flight simulation and ATC role-play only.  
-> **Release details:** [README_4.29.2.md](README_4.29.2.md) · [installation and verification](AI_ATC_SETUP_v4.29.2.md) · [changelog](CHANGELOG_4.29.2.md)
+> **Release details:** [README_4.30.0.md](README_4.30.0.md) · [installation and verification](AI_ATC_SETUP_v4.30.0.md) · [changelog](CHANGELOG_4.30.0.md)
 
 ---
 
@@ -195,7 +195,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 ### Install from this GitHub repository
 
 1. Install Tampermonkey in your browser.
-2. Open [`GeoFS_ATC_Desk_v4.29.2.user.js`](GeoFS_ATC_Desk_v4.29.2.user.js) in this repository.
+2. Open [`GeoFS_ATC_Desk_v4.30.0.user.js`](GeoFS_ATC_Desk_v4.30.0.user.js) in this repository.
 3. Open the **Raw** view. Tampermonkey should display its userscript installation page.
 4. Select **Install**.
 5. Sign in to GeoFS Beta 4.0 and reload the Live Map.
@@ -204,7 +204,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 Once this repository is published, the direct installation URL will follow this pattern:
 
 ```text
-https://raw.githubusercontent.com/Steely001/GeoFS-Advanced-ATC/main/GeoFS_ATC_Desk_v4.29.2.user.js
+https://raw.githubusercontent.com/Steely001/GeoFS-Advanced-ATC/main/GeoFS_ATC_Desk_v4.30.0.user.js
 ```
 
 The direct URL above installs the current userscript release.
@@ -215,7 +215,7 @@ The direct URL above installs the current userscript release.
 2. Install the new version from the repository's Raw view.
 3. Fully reload the GeoFS Live Map and simulator tabs.
 
-Do not run multiple ATC Desk versions at the same time. Version 4.29.2 contains duplicate-version guards for earlier releases.
+Do not run multiple ATC Desk versions at the same time. Version 4.30.0 contains duplicate-version guards for earlier releases.
 
 ---
 
@@ -367,15 +367,9 @@ The coordinator checks fresh multiplayer positions, altitude, speed and heading 
 
 The AI feature requires a project-maintained Cloudflare Worker. The Gemini credential stays in the Worker secret; it is never placed in the userscript.
 
-For version 4.29.2, deploy all of the following together:
+For version 4.30.0, deploy the updated `ai-worker/worker.mjs` while retaining the existing `ai-worker/airport-traffic-coordinator.mjs`, `ai-worker/wrangler.toml`, all Durable Object bindings and migrations. This release adds no Durable Object class, binding, migration or secret.
 
-1. `ai-worker/worker.mjs`
-2. `ai-worker/airport-traffic-coordinator.mjs`
-3. `ai-worker/wrangler.toml`
-
-The updated Wrangler configuration adds the `AIRPORT_TRAFFIC_COORDINATOR` binding and SQLite migration `v3`. Existing `AI_RATE_LIMITER`, `AI_PRIVATE_CHANNEL` and `GEMINI_API_KEY` configuration must remain in place. No new secret is required.
-
-After deployment, the Worker health endpoint must report `workerBuild: "4.29.2"` and `airportTrafficCoordinator: true`. The client checks both before enabling AI. See [AI_ATC_SETUP_v4.29.2.md](AI_ATC_SETUP_v4.29.2.md) for deployment, installation and two-client verification steps.
+After deployment, the Worker health endpoint must report `workerBuild: "4.30.0"` and `airportTrafficCoordinator: true`. The matching 4.30.0 userscript checks the Worker build before enabling AI. See [AI_ATC_SETUP_v4.30.0.md](AI_ATC_SETUP_v4.30.0.md) for deployment, installation and automatic-vector verification.
 
 The starter Worker limits are 12 requests per pilot per hour, 30 per IP per hour, 500 requests per day and 5,000 per month across the community. The 10-second telemetry endpoint does not call Gemini and has its own per-pilot Durable Object throttle. These request caps are not guaranteed spend caps; the maintainer should also monitor provider usage and configure budget alerts. CORS origin checks and a pseudonymous player hash are not authentication; the public endpoint is not abuse-proof.
 
@@ -505,7 +499,7 @@ Check the status line and server response time. GeoFS may respond slowly or rate
 
 Bug reports are most useful when they include:
 
-- ATC Desk version (currently `4.29.2`)
+- ATC Desk version (currently `4.30.0`)
 - GeoFS page type (`map.php` or `geofs.php`)
 - Browser and userscript manager versions
 - Airport ICAO, if the issue concerns airport data
@@ -521,10 +515,16 @@ Feature suggestions are welcome. Please keep requests specific and indicate whet
 GeoFS ATC Desk is an independent community userscript. It is not affiliated with or endorsed by GeoFS, OurAirports, Datamask Aviation or the maintainers of GeoFsRampRadar. Third-party names and services belong to their respective owners.
 
 
+## Automatic Approach vector updates
+
+Version 4.30.0 lets Approach prepare a short, chart-validated sequence of follow-on vectors with the first vector request. The pilot receives each update automatically when the aircraft reaches its planned distance from the charted runway threshold; no repeated prompt or additional Gemini request is needed. The sequence stops on COM frequency change, human-controller takeover, touchdown, a significant move away from the planned arrival, or session expiry. The plan is rejected when the requested runway or threshold is not in the loaded chart.
+
+These instructions are for GeoFS role-play only. They are not real-world ATC procedures or flight guidance.
+
 ## AI ATC delivery: private voice only
 
-AI-generated replies do **not** use GeoFS multiplayer chat. The simulator-side ATC Desk panel sends a bounded private request to the Cloudflare Worker. Validated replies are routed through the recipient-keyed private channel; proactive 4.29.2 traffic and queue advisories are generated by the airport coordinator and are likewise delivered locally as speech/subtitles. The pilot sees the ATC subtitle and hears the fixed ATC voice; AI replies are not inserted into the public GeoFS chat.
+AI-generated replies do **not** use GeoFS multiplayer chat. The simulator-side ATC Desk panel sends a bounded private request to the Cloudflare Worker. Validated replies are routed through the recipient-keyed private channel; proactive 4.30.0 traffic and queue advisories are generated by the airport coordinator and are likewise delivered locally as speech/subtitles. The pilot sees the ATC subtitle and hears the fixed ATC voice; AI replies are not inserted into the public GeoFS chat.
 
 Human ATC transmissions are unchanged: human controller messages continue to use the normal frequency-wide COM/chat path. Pilot requests are still detected from the existing frequency-tagged GeoFS pilot chat messages; those pilot-originated messages may remain visible in chat. This change suppresses **AI outbound replies**, not pilot-originated requests or human ATC messages.
 
-The current AI integration requires Worker 4.29.2, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the new `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.29.2.md](AI_ATC_SETUP_v4.29.2.md).
+The current AI integration requires Worker 4.30.0, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the new `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.30.0.md](AI_ATC_SETUP_v4.30.0.md).
