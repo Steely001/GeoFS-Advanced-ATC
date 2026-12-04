@@ -59,7 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
-  assert.equal(health.workerBuild, '4.29.0');
+  assert.equal(health.workerBuild, '4.29.1');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -113,6 +113,28 @@ assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /GAMEPLAY STYLE:
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
   assert.match(json.reply, /the chart has no safe connected taxiway node/i);
+}
+
+// Ground must never issue taxi or pushback instructions to an airborne aircraft.
+{
+  const before = geminiCalls;
+  const { status, json } = await call('/v1/request', {
+    requestId: 'ground-airborne-taxi-block', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'GROUND', frequency: '121.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Ground, request taxi to runway 09L.',
+    conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 900, speedKnots: 95, heading: 90, onGround: false },
+    distanceFromAirportNm: 0.4,
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L'], taxiways: ['A', 'B'], gates: ['A12'], holdingPoints: [{ label: 'HOLD 09L', detail: 'A1' }], metar: '',
+      frequencies: [{ service: 'GROUND', frequency: '121.900', description: 'Ground' }] },
+    groundRoute: { routeVerified: true, routeLevel: 'complete', runway: '09L', taxiways: ['A', 'B'], holdingPoint: 'HOLD 09L' }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.match(json.reply, /you are airborne/i);
+  assert.match(json.reply, /after landing and confirmed ground contact/i);
+  assert.equal(geminiCalls, before, 'Airborne Ground taxi requests must be blocked before Gemini');
 }
 
 // A chart-verified partial taxi route remains a deterministic client-side route result.
@@ -392,7 +414,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.29.0');
+  assert.equal(json.workerBuild, '4.29.1');
   assert.match(json.reply, /cleared to land/i);
   assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
@@ -417,7 +439,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.29.0');
+  assert.equal(json.workerBuild, '4.29.1');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.500' });
   assert.match(json.reply, /contact TOWER on 118\.500 MHz/i);
 }
@@ -441,7 +463,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.0');
+  assert.equal(json.workerBuild, '4.29.1');
   assert.deepEqual(json.handoff, { service: 'GROUND', frequency: '121.900' });
   assert.match(json.reply, /contact GROUND on 121\.900 MHz/i);
 }
@@ -482,7 +504,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.0');
+  assert.equal(json.workerBuild, '4.29.1');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
 }
@@ -585,7 +607,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.0');
+  assert.equal(json.workerBuild, '4.29.1');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
