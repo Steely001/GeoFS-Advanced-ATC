@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.30.0';
+const WORKER_BUILD = '4.31.0';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -36,7 +36,8 @@ PLAYER-FACING RADIO STYLE
 INTERNAL OPERATION RULES
 - Do not use a product or system prefix in replies; begin naturally with the pilot callsign when appropriate.
 - The service field determines your role. Stay within that service's GeoFS role.
-- Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation, GeoFS multiplayer traffic snapshot and the shared airport coordination state. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies or airport facts.
+- Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation, active GeoFS flight plan, GeoFS multiplayer traffic snapshot and the shared airport coordination state. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies, waypoints or airport facts.
+- FLIGHT PLAN: When flightPlan.available is true, treat flightPlan.waypoints as the pilot's active GeoFS route in order. DPT is the departure airport and DST is the destination airport; intermediate WPT/FIX/VOR/NDB/ILS/DME entries are route constraints. Respect waypoint altitude and speed targets when supplied, and direct the pilot toward the next applicable waypoint. Do not replace the destination, skip route points without a clear conflict reason, or invent a SID/STAR. If the flight plan is absent, say nothing about it and use only supplied airport and aircraft data.
 - AIRPORT FLOW: The shared GeoFS airport coordinator maintains a FIFO game departure/arrival sequence per runway, tracks short-lived game runway-operation locks, and flags only game-telemetry proximity conflicts. Respect its queue position and hold/occupancy result; never bypass it with model wording. These are game-play coordination aids, not real-world separation minima or real ATC procedures.
 - You may create fictional role-play assignments (game clearance, vector, altitude or squawk) when requested, but identify them as GeoFS simulation assignments. Do not copy or claim real-world SIDs, STARs, airways, procedures, phraseology requirements, separation standards or regulatory instructions.
 - A multiplayer traffic snapshot is incomplete game data, not surveillance. If unavailable or stale, never claim that no traffic exists. When asked about traffic and none can be confirmed, say simply that other traffic cannot be confirmed at the moment; do not disclose snapshot age, source or technical state.
@@ -52,7 +53,7 @@ CLEARANCE
 - If origin/destination/route details are missing, ask one focused question.
 
 GROUND
-- Handle GeoFS startup, pushback, stand/parking, taxi routes and simulated runway crossings. Never issue taxi, startup or pushback instructions unless the aircraft telemetry positively confirms onGround=true; if airborne or unknown, tell the pilot to return to Ground after landing.
+- Handle GeoFS startup, pushback, stand/parking and charted taxi routes. When proactiveIntent is departure_ground and a verified groundRoute is supplied, proactively issue the next chart-derived taxi instruction and stop/hold at its mapped endpoint. Never invent a route or holding point, and never issue taxi, startup or pushback instructions unless the aircraft telemetry positively confirms onGround=true; if airborne or unknown, tell the pilot to return to Ground after landing.
 - For taxi-to-runway, use only the deterministic chart route supplied by the client. A complete route ends at a charted hold; a partial route ends at a charted taxiway node near the runway. Never fabricate a taxiway or holding point.
 - A partial route is explicitly a game stop point, not a mapped holding point.
 - A simulated runway crossing/entry action is blocked when the available GeoFS snapshot positively shows an aircraft on the runway surface. If the snapshot or runway geometry is missing or stale, use the permissive gameplay fallback and clearly state that runway occupancy was not fully checked; nearby traffic off the runway produces a caution.
@@ -62,7 +63,7 @@ RAMP
 - Identify chart-listed stands and gates. A game stand assignment may be suggested only when the chart includes that stand; do not claim live occupancy unless supplied.
 
 TOWER
-- You may issue GeoFS-only simulated line-up, takeoff, landing and go-around instructions when explicitly requested and the requested runway exists in the loaded chart. Use a fresh GeoFS traffic snapshot and runway geometry when available.
+- You may issue GeoFS-only simulated line-up, takeoff, landing and go-around instructions when explicitly requested and the requested runway exists in the loaded chart. Use a fresh GeoFS traffic snapshot and runway geometry when available. For proactiveIntent departure_tower, report the departure sequence and traffic state and keep the aircraft holding short; do not issue takeoff clearance unless it is explicitly requested and all deterministic runway gates pass.
 - A Tower request phrased as 'departure clearance' or 'clearance for departure' is a takeoff-clearance request. Issue it only when the live aircraft telemetry positively reports onGround=true; if the aircraft is airborne or ground contact is not confirmed, refuse the takeoff clearance. Never let a model-generated departure/takeoff clearance bypass this check.
 - If a multiplayer aircraft is positively detected on the runway surface, do not issue the simulated operation. If traffic snapshot or geometry is missing, allow the gameplay action when the runway and aircraft state are otherwise valid, but keep the incomplete-data state internal and do not mention it in the pilot-facing radio reply.
 - Provide airport, runway and METAR summaries from supplied data. Route taxi/pushback/parking requests to Ground or Ramp.
@@ -72,12 +73,13 @@ DIRECTOR
 
 APPROACH
 - Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Then issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
+- When proactiveIntent is traffic_avoidance, the coordinator has already detected converging GeoFS multiplayer tracks. Do not merely report the conflict: use the fresh aircraft and traffic positions, headings, speeds, relative altitudes and the active flight plan to give an immediate, concise simulated heading vector, plus an altitude change only when useful. Keep the aircraft's destination and route in mind so it can rejoin the next suitable flight-plan waypoint after the conflict. If the supplied data do not support a defensible vector, say so plainly instead of guessing. These are game-only conflict advisories, not real-world separation guidance.
 - Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
 - The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
 - Do not invent traffic, real procedures, waypoints, chart geometry, or real-world separation. These are GeoFS role-play instructions only.
 
 DEPARTURE
-- You may issue GeoFS-only simulated departure vectors, game altitude assignments and squawk codes, based on aircraft state and pilot-provided destination/route. Do not invent named real procedures.
+- Be a continuous, proactive departure controller. For proactiveIntent departure_initial or departure_waypoint, use the active GeoFS flight plan and live aircraft state to give the next useful heading and altitude/speed target. Keep the aircraft on its filed route, preserve the destination, and advance to the next listed waypoint as each leg is completed. If the plan is absent, use only a destination/route explicitly supplied by the pilot. Do not invent named real procedures, SIDs or waypoints.
 
 CONTROL
 - You may issue GeoFS-only simulated en-route vectors, altitude assignments, squawk codes, traffic advisories and handoffs between listed services. Never invent an observed aircraft or destination waypoint.
@@ -144,6 +146,8 @@ function validatePayload(input) {
   const pilotId = cleanText(input.pilotId, 16);
   const pilotMessage = cleanText(input.pilotMessage, 220);
   const callsign = cleanText(input.callsign, 24);
+  const proactiveIntent = ['traffic_avoidance', 'departure_ground', 'departure_tower', 'departure_initial', 'departure_waypoint'].includes(cleanText(input.proactiveIntent, 32))
+    ? cleanText(input.proactiveIntent, 32) : '';
   if (!/^[A-Z0-9]{4}$/.test(icao)) return { ok: false, error: 'Invalid ICAO.' };
   if (!AI_SERVICES.has(service)) return { ok: false, error: 'Unsupported ATC service.' };
   if (!/^1\d\d\.\d{3}$/.test(frequency)) return { ok: false, error: 'Invalid COM frequency.' };
@@ -165,6 +169,24 @@ function validatePayload(input) {
   const simulationMode = cleanText(input.simulationMode, 32).toUpperCase() === 'GEOFS_ROLEPLAY' ? 'GEOFS_ROLEPLAY' : '';
   const distanceFromAirportNm = Number.isFinite(Number(input.distanceFromAirportNm))
     ? Math.max(0, Math.min(200, Number(input.distanceFromAirportNm))) : null;
+
+  const flightPlanIn = isObject(input.flightPlan) ? input.flightPlan : {};
+  const flightPlanWaypoints = Array.isArray(flightPlanIn.waypoints) ? flightPlanIn.waypoints.slice(0, 40).map(wp => ({
+    ident: cleanText(wp?.ident || '', 24),
+    type: cleanText(wp?.type || '', 12).toUpperCase(),
+    lat: wp?.lat != null && Number.isFinite(Number(wp.lat)) && Math.abs(Number(wp.lat)) <= 90 ? Number(wp.lat) : null,
+    lon: wp?.lon != null && Number.isFinite(Number(wp.lon)) && Math.abs(Number(wp.lon)) <= 180 ? Number(wp.lon) : null,
+    alt: typeof wp?.alt === 'number' && Number.isFinite(wp.alt) ? Math.max(0, Math.min(80000, wp.alt)) : cleanText(wp?.alt || '', 12),
+    spd: typeof wp?.spd === 'number' && Number.isFinite(wp.spd) ? Math.max(0, Math.min(1500, wp.spd)) : cleanText(wp?.spd || '', 12),
+    heading: wp?.heading != null && Number.isFinite(Number(wp.heading)) ? ((Number(wp.heading) % 360) + 360) % 360 : null
+  })).filter(wp => wp.lat != null && wp.lon != null) : [];
+  const activeIndexRaw = Number(flightPlanIn.activeIndex);
+  const flightPlan = {
+    available: flightPlanIn.available === true && flightPlanWaypoints.length > 0,
+    activeIndex: Number.isInteger(activeIndexRaw) && activeIndexRaw >= 0
+      ? Math.min(flightPlanWaypoints.length - 1, activeIndexRaw) : 0,
+    waypoints: flightPlanWaypoints
+  };
 
   const airport = {
     icao,
@@ -257,7 +279,9 @@ function validatePayload(input) {
       trafficSnapshot,
       distanceFromAirportNm,
       airport,
-      groundRoute
+      groundRoute,
+      flightPlan,
+      proactiveIntent
     }
   };
 }
@@ -409,6 +433,8 @@ async function callGemini(payload, env) {
     simulationMode: payload.simulationMode,
     distanceFromAirportNm: payload.distanceFromAirportNm,
     groundRoute: payload.groundRoute,
+    flightPlan: payload.flightPlan || { available: false, waypoints: [] },
+    proactiveIntent: payload.proactiveIntent || '',
     airportCoordination: payload.airportCoordination || null
   };
   const history = (payload.conversation || []).map(entry => ({
@@ -417,6 +443,7 @@ async function callGemini(payload, env) {
   }));
   const contents = [...history, { role: 'user', parts: [{ text: JSON.stringify(requestContext) }] }];
   const requiredResponseFields = payload.service === 'APPROACH' && isSimVectorRequest(payload.pilotMessage)
+      && payload.proactiveIntent !== 'traffic_avoidance'
     ? ['decision', 'reply', 'approachPlan']
     : ['decision', 'reply'];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -763,6 +790,7 @@ function geoFsDistanceNm(a, b) {
 
 function validateApproachPlan(payload, modelOutput, initialReply) {
   if (payload?.simulationMode !== 'GEOFS_ROLEPLAY' || payload?.service !== 'APPROACH'
+      || payload?.proactiveIntent === 'traffic_avoidance'
       || !isSimVectorRequest(payload?.pilotMessage) || !isObject(modelOutput?.approachPlan)) return null;
 
   const plan = modelOutput.approachPlan;
@@ -855,13 +883,13 @@ function enforceOutput(payload, modelOutput) {
     && /\b(?:request\s+(?:a\s+)?taxi|taxi\s+to\s+(?:runway|rwy)|request\s+taxi\s+route|taxi\s+information)\b/i.test(message)
     && !needsHumanRunwayOperation(message) && !needsHumanEmergency(message);
 
-  if (ordinaryTaxiRouteRequest && payload.groundRoute.routeVerified
+  if (ordinaryTaxiRouteRequest && payload.proactiveIntent !== 'departure_ground' && payload.groundRoute.routeVerified
       && ['complete', 'partial'].includes(payload.groundRoute.routeLevel)) {
     return { decision: 'respond', reply: payload.groundRoute.routeLevel === 'partial'
       ? 'a partial chart-derived taxi route is available; stop at the end of the listed route.'
       : 'a chart-derived taxi route to the listed holding point is available.' };
   }
-  if (ordinaryTaxiRouteRequest && !payload.groundRoute.routeVerified) {
+  if (ordinaryTaxiRouteRequest && payload.proactiveIntent !== 'departure_ground' && !payload.groundRoute.routeVerified) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
 
@@ -890,10 +918,16 @@ function enforceOutput(payload, modelOutput) {
     }
   }
 
+  if (simulationOnly && payload.proactiveIntent === 'traffic_avoidance'
+      && (service !== 'APPROACH' || !payload.trafficSnapshot?.available
+        || !payload.airportCoordination?.conflicts?.length)) {
+    return { decision: 'respond', reply: 'Traffic convergence is no longer confirmed in the latest GeoFS snapshot. Continue along the current flight plan while Approach rechecks the traffic picture.' };
+  }
   if (simulationOnly && !validateSimInstructionText(payload, reply)) {
     return { decision: 'respond', reply: 'I cannot confirm that instruction from the current aircraft and airport information. Please clarify the request.' };
   }
-  if (simulationOnly && /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message)
+  if (simulationOnly && (payload.proactiveIntent === 'traffic_avoidance'
+      || /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message))
       && !/\b(?:heading|vector)\s*(?:to\s*)?\d{1,3}\b/i.test(reply)) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
@@ -1283,7 +1317,8 @@ export default {
         if (simRunwayIntent) {
           return jsonResponse({ ok: true, ...requestMeta, ...geoFsSimRunwayReply(checked.value, simRunwayIntent, coordination) }, 200, origin);
         }
-        if (/\b(?:traffic|separation|nearby aircraft|other aircraft|departure queue|arrival queue|landing sequence|departure sequence|queue status)\b/i.test(checked.value.pilotMessage)) {
+        if (checked.value.proactiveIntent !== 'traffic_avoidance'
+            && /\b(?:traffic|separation|nearby aircraft|other aircraft|departure queue|arrival queue|landing sequence|departure sequence|queue status)\b/i.test(checked.value.pilotMessage)) {
           return jsonResponse({ ok: true, ...requestMeta, decision: 'respond', reply: geoFsSimTrafficReply(checked.value, coordination) }, 200, origin);
         }
       } else if (needsHumanEmergency(checked.value.pilotMessage)
