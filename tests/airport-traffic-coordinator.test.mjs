@@ -125,6 +125,33 @@ function base(pilotId, callsign, intent, runway = '09L') {
   assert.equal(result.blockReason, 'traffic_conflict');
 }
 
+// Unidentified or incomplete multiplayer tracks cannot create conflict warnings or block a valid arrival.
+{
+  const coordinator = createCoordinator();
+  const input = base('pilot-arr', 'ARR002', 'landing');
+  input.aircraft.onGround = false;
+  input.aircraft.altitudeFt = 2200;
+  input.aircraft.speedKnots = 110;
+  input.aircraft.heading = 90;
+  input.trafficSnapshot = {
+    available: true, observedAt: Date.now(), radiusNm: 20,
+    players: [
+      {
+        callsign: 'UNKNOWN', lat: 47.45, lon: -122.299,
+        altitudeFt: 2250, speedKnots: 110, heading: 270, onGround: false
+      },
+      {
+        callsign: 'SIM333', lat: 47.45, lon: -122.299,
+        altitudeFt: 2250, speedKnots: null, heading: null, onGround: false
+      }
+    ]
+  };
+  const result = await call(coordinator, input);
+  assert.equal(result.trafficAvailable, true);
+  assert.equal(result.conflicts.length, 0);
+  assert.equal(result.operationAllowed, true);
+}
+
 // An old snapshot is not promoted to a positive conflict or runway-occupancy claim.
 {
   const coordinator = createCoordinator();
