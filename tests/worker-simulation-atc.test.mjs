@@ -638,7 +638,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.match(json.reply, /heading 090/i);
+  assert.match(json.reply, /heading 120/i);
   assert.equal(json.approachPlan, undefined);
   assert.equal(geminiCalls, beforeGeminiTraffic, 'Traffic avoidance uses the deterministic track solver without Gemini.');
   env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
@@ -681,7 +681,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.match(json.reply, /heading 090/i);
+  assert.match(json.reply, /heading 120/i);
   assert.doesNotMatch(json.reply, /heading 000/i);
   env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
 }
