@@ -344,16 +344,16 @@ export class GeoFSAirportTrafficCoordinator {
         }
       }
 
-      const queue = runwayGroup ? Object.values(state.requests)
+      const queueEntries = runwayGroup ? Object.values(state.requests)
         .filter(item => item.runwayGroup === runwayGroup)
         .sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt))
-        .slice(0, MAX_QUEUE_PER_RUNWAY)
-        .map((item, index) => ({
-          position: index + 1, callsign: item.callsign, kind: item.kind, runway: item.runway, requestedAt: item.requestedAt
-        })) : [];
-      queueLength = queue.length;
-      const ownQueueIndex = queue.findIndex(item => item.pilotId === pilotId);
+        .slice(0, MAX_QUEUE_PER_RUNWAY) : [];
+      queueLength = queueEntries.length;
+      const ownQueueIndex = queueEntries.findIndex(item => item.pilotId === pilotId);
       queuePosition = ownQueueIndex >= 0 ? ownQueueIndex + 1 : null;
+      const queue = queueEntries.map((item, index) => ({
+        position: index + 1, callsign: item.callsign, kind: item.kind, runway: item.runway, requestedAt: item.requestedAt
+      }));
       const groupedSequences = new Map();
       for (const item of Object.values(state.requests)) {
         const groupKey = item.runwayGroup || item.runway;
