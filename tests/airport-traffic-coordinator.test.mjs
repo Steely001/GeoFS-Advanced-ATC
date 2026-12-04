@@ -28,7 +28,7 @@ function base(pilotId, callsign, intent, runway = '09L') {
   return {
     icao: 'KSEA', pilotId, callsign, service: 'TOWER', intent, runway,
     aircraft: {
-      lat: 47.45, lon: -122.30, altitudeFt: 0,
+      lat: 47.45, lon: -122.312, altitudeFt: 0,
       speedKnots: 0, heading: 90, onGround: true
     },
     trafficSnapshot: { available: false, observedAt: Date.now(), players: [] },
