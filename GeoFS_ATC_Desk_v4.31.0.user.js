@@ -4587,7 +4587,10 @@
             state.aiApproachTrafficConflict.clearCount = Number(state.aiApproachTrafficConflict.clearCount || 0) + 1;
             const runway = state.aiApproachTrafficConflict.runway
               || deriveFlightPlanDepartureRunway(flightPlan, context.chart, 'DST');
-            if (state.aiApproachTrafficConflict.clearCount >= 2 && runway && !state.aiTrafficVectorInFlight) {
+            const lastResumeAttemptAt = Number(state.aiApproachTrafficConflict.resumeAttemptAt || 0);
+            if (state.aiApproachTrafficConflict.clearCount >= 2 && runway && !state.aiTrafficVectorInFlight
+                && now - lastResumeAttemptAt >= 60000) {
+              state.aiApproachTrafficConflict.resumeAttemptAt = now;
               const resumeResult = await sendProactiveAiPanelRequest(
                 'approach_resume',
                 'Approach, the previous converging-traffic alert is absent in consecutive GeoFS updates. Resume vectors to runway '
@@ -5017,7 +5020,7 @@
     if (frequency !== session.frequency) {
       const matched = (context.airport?.frequencies || []).find(item => normalizeComFrequency(item.frequency) === frequency);
       const matchedService = String(matched?.service || '').toUpperCase();
-      if (session.phase === 'taxi' && matchedService === 'TOWER') {
+      if (session.phase === 'taxi' && session.groundRoute.routeLevel === 'complete' && matchedService === 'TOWER') {
         session.service = 'TOWER';
         session.frequency = frequency;
         session.phase = 'tower';
