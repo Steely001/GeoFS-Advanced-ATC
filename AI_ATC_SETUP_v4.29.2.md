@@ -4,7 +4,7 @@
 
 ## 1. Deploy the Cloudflare Worker
 
-This release adds a new SQLite-backed Durable Object. Deploy the updated Worker while retaining all existing configuration files:
+This release updates the existing Worker only. No new Durable Object, binding or migration is introduced. Deploy the updated Worker while retaining all existing configuration files:
 
 - **ai-worker/worker.mjs** (updated in 4.29.2)
 - Keep **ai-worker/airport-traffic-coordinator.mjs** and **ai-worker/wrangler.toml** from the current deployed configuration unchanged.
@@ -17,7 +17,7 @@ From the repository's **ai-worker** directory, deploy with Wrangler:
 npx wrangler deploy
 ~~~
 
-Or deploy through the existing Cloudflare Git integration, making sure the new module and the updated wrangler.toml are included in the deployed revision. Do not remove or rename the previous Durable Object bindings or migrations.
+Or deploy through the existing Cloudflare Git integration, making sure the updated worker.mjs is included in the deployed revision. Do not remove or rename any existing Durable Object bindings or migrations.
 
 After deployment, open the Worker health endpoint:
 
