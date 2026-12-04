@@ -87,7 +87,7 @@
   const FEET_PER_METER = 3.280839895;
   const MAX_MESSAGES = 250;
   const MAX_TEXT = 240; // lunghezza massima del testo composto nella casella ATC/ATIS
-  const MAX_CHAT_SEGMENT = 70; // maximum length for each individual GeoFS chat message
+  const MAX_CHAT_SEGMENT = 70; // maximum length for each individual multiplayer chat message
   const VCOM_SEGMENT_TEXT = MAX_CHAT_SEGMENT - VCOM_HEADER_LENGTH;
   const VCOM_TARGET_SUFFIX_BASE_LENGTH = 5; // '[TO ' + ']'
   const MAX_QUEUE_MESSAGES = 20; // queued segments, not composed text strings
@@ -1722,7 +1722,7 @@
         if (state.aiPanelPendingTimer) window.clearTimeout(state.aiPanelPendingTimer);
         state.aiPanelPendingTimer = null;
         state.aiPanelMode = mode === 'human' ? 'human' : 'ai';
-        setAiPilotPanelStatus(mode === 'human' ? 'HUMAN ATC ACTIVE · use GeoFS chat' : `AI ${String(packet.service || 'ATC').toUpperCase()} · private conversation`, mode === 'human' ? 'human' : 'ok');
+        setAiPilotPanelStatus(mode === 'human' ? 'HUMAN ATC ACTIVE · use multiplayer chat' : `AI ${String(packet.service || 'ATC').toUpperCase()} · private conversation`, mode === 'human' ? 'human' : 'ok');
       }
       if (packet.speak === true && mode !== 'human' && state.virtualComReceiveEnabled && currentFrequency === frequency) {
         enqueueVirtualComSpeech(text, frequency, clean(packet.author || 'AI ATC'), false, true);
@@ -2608,7 +2608,7 @@
       }
       const groundOwner = getAtcPresenceOwner({ icao, service: 'GROUND', frequency: ground.frequency });
       if (groundOwner) {
-        await panelReply(`HUMAN GROUND ACTIVE · ${groundOwner.callsign || groundOwner.controllerId}. Tune ${ground.frequency} MHz and use the normal GeoFS multiplayer chat.`, 'HUMAN', false, { suggestedFrequency: ground.frequency });
+        await panelReply(`HUMAN GROUND ACTIVE · ${groundOwner.callsign || groundOwner.controllerId}. Tune ${ground.frequency} MHz and use the normal multiplayer chat.`, 'HUMAN', false, { suggestedFrequency: ground.frequency });
       } else {
         await panelReply(`Taxi requests are handled by AI Ground. Tune COM1 to ${ground.frequency} MHz and send the request again in this panel.`, 'AI', false, { suggestedFrequency: ground.frequency });
       }
@@ -2617,7 +2617,7 @@
 
     const humanOwner = getAtcPresenceOwner(station);
     if (humanOwner) {
-      await panelReply(`HUMAN ${service} ACTIVE · ${humanOwner.callsign || humanOwner.controllerId}. Use the normal GeoFS multiplayer chat for this frequency.`, 'HUMAN', false);
+      await panelReply(`HUMAN ${service} ACTIVE · ${humanOwner.callsign || humanOwner.controllerId}. Use the normal multiplayer chat for this frequency.`, 'HUMAN', false);
       return;
     }
 
@@ -2869,7 +2869,7 @@
     state.messageCount++;
     state.receivedCount++;
     updateStats();
-    // AI conversations are initiated only from the private AI ATC panel; GeoFS chat is reserved for human ATC.
+    // AI conversations are initiated only from the private AI ATC panel; multiplayer chat is reserved for human ATC.
   }
 
   function addSystemMessage(message) {
@@ -5146,7 +5146,7 @@
           }
           handleVirtualComMessage(item, packet);
           if (PAGE_MODE === 'sim' && !packet.targetId) {
-            // Human ATC messages remain readable in GeoFS chat. Legacy targeted
+            // Human ATC messages remain readable in multiplayer chat. Legacy targeted
             // Legacy targeted AI frames are private/hidden and never enter the native chat surface.
             const readable = { ...item, msg: encodeURIComponent(packet.text) };
             visibleMessages.push(readable);
@@ -5252,7 +5252,7 @@
   function installPilotChatFrequencyTag(mp) {
     if (!mp) return false;
 
-    // Some GeoFS chat UI paths call setChatMessage(), while others assign
+    // Some multiplayer chat UI paths call setChatMessage(), while others assign
     // multiplayer.chatMessage directly. Tagging only setChatMessage misses
     // those direct-assignment sends. Therefore we also decorate the final
     // sendUpdate payload, immediately before GeoFS serializes field `m`.
@@ -6677,7 +6677,7 @@
     if (!message) {
       hint.textContent = rawFrequency
         ? `COM ${normalizeComFrequency(rawFrequency) || '—'} selected · enter an instruction to transmit by voice.`
-        : `Public GeoFS chat · enter a COM frequency to make the message audible only on that frequency.`;
+        : `Public multiplayer chat · enter a COM frequency to make the message audible only on that frequency.`;
       hint.dataset.kind = 'wait';
       return;
     }
@@ -7378,7 +7378,7 @@
             </div>
             <div id="gaf20-atis-preview">Load a METAR first to generate the ATIS preview.</div>
             <button id="gaf20-atis-publish" type="button" disabled>PUBLISH ATIS TO CHAT</button>
-            <div id="gaf20-atis-status" data-kind="wait">Enter the active runway; the ATIS message will be sent to GeoFS chat.</div>
+            <div id="gaf20-atis-status" data-kind="wait">Enter the active runway; the ATIS message will be sent to multiplayer chat.</div>
           </div>
         </section>
           </section>
@@ -7702,7 +7702,7 @@
     startAtcPresenceManager();
     void checkAiWorkerHealth();
     scheduleNextPoll();
-    console.info(`[GeoFS ATC Desk ${VERSION}] Multi-service AI ATC is hosted directly by Cloudflare for all listed airport services; no Live Map browser is required for AI processing. Human controllers retain absolute priority through multiplayer presence heartbeats; AI requests and replies use the private pilot panel; GeoFS chat is reserved for human ATC. AI can issue simulation-only runway-operation clearances and emergency role-play responses; never use these messages for real-world aviation.`);
+    console.info(`[GeoFS ATC Desk ${VERSION}] Multi-service AI ATC is hosted directly by Cloudflare for all listed airport services; no Live Map browser is required for AI processing. Human controllers retain absolute priority through multiplayer presence heartbeats; AI requests and replies use the private pilot panel; multiplayer chat is reserved for human ATC. AI can issue simulation-only runway-operation clearances and emergency role-play responses; never use these messages for real-world aviation.`);
     console.info(`[GeoFS ATC Desk ${VERSION}] Unified human ATC chat on map.php; Private AI ATC panel via Cloudflare request/response; human ATC TX remains frequency-wide. Airport pane order: player markers > runway surfaces > taxiways; native GeoFS markers at ${PLAYER_MAP_REFRESH_MS} ms; chat via /update?l=${PROTOCOL}; native ATC View remains off.`);
   }
 
