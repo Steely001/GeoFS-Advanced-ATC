@@ -24,7 +24,7 @@ jobs:
         run: |
           node --check ai-worker/worker.mjs
           node --check ai-worker/airport-traffic-coordinator.mjs
-          node --check GeoFS_ATC_Desk_v4.31.1.user.js
+          node --check GeoFS_ATC_Desk_v4.32.0.user.js
       - name: Airport traffic coordinator tests
         run: node tests/airport-traffic-coordinator.test.mjs
       - name: Worker coordinator integration tests
