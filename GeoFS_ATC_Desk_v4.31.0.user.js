@@ -300,6 +300,7 @@
     aiApproachTrafficConflict: null,
     aiDepartureSession: null,
     aiDepartureProactiveInFlight: false,
+    aiDepartureSetupPrompted: new Set(),
     aiLastResponseAt: 0,
     aiLastError: '',
     aiWorkerReady: false,
@@ -4649,6 +4650,45 @@
     }
   }
 
+  function deriveMetarDepartureRunway(chart, metar, aircraft) {
+    const wind = clean(metar || '').match(/\b(\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?KT\b/i);
+    if (!wind || wind[1].toUpperCase() === 'VRB' || Number(wind[2]) < 3) return '';
+    const windDirection = Number(wind[1]);
+    let best = null;
+    for (const runway of chart?.runways || []) {
+      const ends = Array.isArray(runway?.ends) ? runway.ends.slice(0, 2) : [];
+      if (ends.length !== 2) continue;
+      for (let i = 0; i < 2; i++) {
+        const end = ends[i], opposite = ends[1 - i];
+        const ident = clean(end?.id || '').toUpperCase();
+        const heading = initialBearingDegrees(end, opposite);
+        if (!ident || heading == null) continue;
+        const delta = Math.abs(((windDirection - heading + 540) % 360) - 180);
+        const positionDistance = validAirportPoint(aircraft) && validAirportPoint(end)
+          ? haversineNm(aircraft.lat, aircraft.lon, Number(end.lat), Number(end.lon)) : 5;
+        const score = delta + Math.min(positionDistance, 5) * 0.1;
+        if (!best || score < best.score) best = { ident, delta, score };
+      }
+    }
+    return best && best.delta <= 30 ? best.ident : '';
+  }
+
+  function sendAiDepartureSetupPrompt(stationContext, aircraft, messageKey, text) {
+    const recipientId = getLocalAiRecipientIds()[0] || '';
+    if (!recipientId) return;
+    const key = stationContext.icao + ':' + recipientId + ':' + messageKey;
+    if (state.aiDepartureSetupPrompted.has(key)) return;
+    state.aiDepartureSetupPrompted.add(key);
+    const message = aircraft.callsign + ', ' + text;
+    void deliverAiPanelMessage(
+      recipientId, stationContext.frequency, message,
+      'departure-setup-' + key + '-' + Date.now().toString(36),
+      stationContext.icao, 'GROUND', 'AI', true
+    ).then(result => {
+      if (!result?.ok) state.aiDepartureSetupPrompted.delete(key);
+    });
+  }
+
   function findAiServiceFrequency(airport, service) {
     const target = String(service || '').toUpperCase();
     const item = (airport?.frequencies || []).find(entry =>
@@ -4841,26 +4881,41 @@
     if (state.aiDepartureSession || PAGE_MODE !== 'sim'
         || stationContext?.service !== 'GROUND'
         || !isAiAircraftConfirmedOnAirportGround(aircraft, stationContext)
-        || !flightPlan?.available || !stationContext.chart) return false;
+        || !stationContext.chart) return false;
     const humanOwner = getAtcPresenceOwner({
       icao: stationContext.icao, service: aiPresenceService('GROUND'), frequency: stationContext.frequency
     });
     if (humanOwner) return false;
-    const runway = deriveFlightPlanDepartureRunway(flightPlan, stationContext.chart);
-    if (!runway) return false;
+    const runway = deriveFlightPlanDepartureRunway(flightPlan, stationContext.chart)
+      || deriveMetarDepartureRunway(stationContext.chart, stationContext.airport?.metar, aircraft);
+    if (!runway) {
+      sendAiDepartureSetupPrompt(
+        stationContext, aircraft, 'runway',
+        'I can start your departure sequence. Please confirm the intended runway or load a GeoFS flight plan so I can identify the departure runway from the chart.'
+      );
+      return false;
+    }
     const groundRoute = findAirportGroundRoute(
       stationContext.chart, aircraft, 'taxi to runway ' + runway
     );
-    if (!groundRoute?.routeVerified || !validAirportPoint(groundRoute.destinationPoint)) return false;
+    if (!groundRoute?.routeVerified || !validAirportPoint(groundRoute.destinationPoint)) {
+      const message = aiPilotReplyText(
+        'GROUND', aircraft.callsign,
+        { decision: 'respond', reply: 'A chart-verified taxi route is not available.' },
+        groundRoute, 'taxi to runway ' + runway
+      );
+      sendAiDepartureSetupPrompt(stationContext, aircraft, 'route-' + runway, message.replace(/^.*?,\s*/, ''));
+      return false;
+    }
 
     const towerFrequency = findAiServiceFrequency(stationContext.airport, 'TOWER');
     if (!towerFrequency) return false;
     const departureFrequency = findAiServiceFrequency(stationContext.airport, 'DEPARTURE');
     const controlFrequency = findAiServiceFrequency(stationContext.airport, 'CONTROL');
-    const dptIndex = flightPlan.waypoints.findIndex(wp => wp.type === 'DPT');
-    const firstWaypointIndex = nextFlightPlanWaypointIndex(
-      flightPlan, Math.max(dptIndex, Number(flightPlan.activeIndex || 0) - 1)
-    );
+    const dptIndex = (flightPlan?.waypoints || []).findIndex(wp => wp.type === 'DPT');
+    const firstWaypointIndex = flightPlan?.available
+      ? nextFlightPlanWaypointIndex(flightPlan, Math.max(dptIndex, Number(flightPlan.activeIndex || 0) - 1))
+      : -1;
     const sessionId = 'departure-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     const session = {
       sessionId: sessionId,
@@ -4876,7 +4931,7 @@
       departureFrequency: departureFrequency,
       controlFrequency: controlFrequency,
       nextWaypointIndex: firstWaypointIndex,
-      planSignature: flightPlanSignature(flightPlan),
+      planSignature: flightPlan?.available ? flightPlanSignature(flightPlan) : '',
       startedAt: Date.now(),
       expiresAt: Date.now() + 45 * 60 * 1000,
       transitioning: false
@@ -4973,7 +5028,9 @@
         session.phase = 'departure';
         await sendProactiveAiPanelRequest(
           'departure_initial',
-          'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.',
+          flightPlan.available
+            ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
+            : 'Departure, provide an initial simulated vector after runway ' + session.runway + '. No active flight plan is loaded; ask one concise question if you need my destination or route.',
           { flightPlan: getLocalAiFlightPlanData(session.nextWaypointIndex) }
         );
       } else {
@@ -4994,7 +5051,13 @@
     if (!aircraft || !Number.isFinite(aircraft.altitudeFt)) return;
     const flightPlan = getLocalAiFlightPlanData();
     const signature = flightPlanSignature(flightPlan);
-    if (flightPlan.available && session.planSignature && signature !== session.planSignature) {
+    if (flightPlan.available && !session.planSignature) {
+      session.planSignature = signature;
+      const dptIndex = flightPlan.waypoints.findIndex(wp => wp.type === 'DPT');
+      session.nextWaypointIndex = nextFlightPlanWaypointIndex(
+        flightPlan, Math.max(dptIndex, Number(flightPlan.activeIndex || 0) - 1)
+      );
+    } else if (flightPlan.available && session.planSignature && signature !== session.planSignature) {
       if (session.phase === 'taxi' || session.phase === 'partial-stop') {
         stopAiDepartureSession('Flight plan changed during Ground taxi. Request a fresh charted route.');
         return;
@@ -5021,9 +5084,11 @@
           return;
         }
         const intent = firstService === 'DEPARTURE' ? 'departure_initial' : 'departure_control';
-        const text = firstService === 'DEPARTURE'
-          ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
-          : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.';
+        const text = flightPlan.available
+          ? (firstService === 'DEPARTURE'
+            ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
+            : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.')
+          : 'Departure, provide an initial simulated vector after runway ' + session.runway + '. No active flight plan is loaded; ask one concise question if you need my destination or route.';
         await switchAiDepartureService(session, firstService, intent, text);
         return;
       }
@@ -5057,9 +5122,11 @@
           return;
         }
         const intent = targetService === 'DEPARTURE' ? 'departure_initial' : 'departure_control';
-        const text = targetService === 'DEPARTURE'
-          ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
-          : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.';
+        const text = flightPlan.available
+          ? (targetService === 'DEPARTURE'
+            ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
+            : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.')
+          : 'Departure, provide an initial simulated vector after runway ' + session.runway + '. No active flight plan is loaded; ask one concise question if you need my destination or route.';
         await switchAiDepartureService(session, targetService, intent, text);
       }
       return;
