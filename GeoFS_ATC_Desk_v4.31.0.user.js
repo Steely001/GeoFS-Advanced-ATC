@@ -4148,8 +4148,8 @@
         ? [...plan.waypoints.slice(0, departureIndex)].reverse().find(wp => wp.type !== 'DPT')
         : plan.waypoints.slice(departureIndex + 1).find(wp => wp.type !== 'DST');
       if (neighbour) desiredHeading = waypointType === 'DST'
-        ? initialBearingDegrees(neighbour, departure)
-        : initialBearingDegrees(departure, neighbour);
+        ? initialBearingDegrees(neighbour.lat, neighbour.lon, departure.lat, departure.lon)
+        : initialBearingDegrees(departure.lat, departure.lon, neighbour.lat, neighbour.lon);
     }
     if (desiredHeading == null || !Number.isFinite(Number(desiredHeading))) return '';
     let best = null;
@@ -4664,7 +4664,7 @@
       for (let i = 0; i < 2; i++) {
         const end = ends[i], opposite = ends[1 - i];
         const ident = clean(end?.id || '').toUpperCase();
-        const heading = initialBearingDegrees(end, opposite);
+        const heading = initialBearingDegrees(Number(end.lat), Number(end.lon), Number(opposite.lat), Number(opposite.lon));
         if (!ident || heading == null) continue;
         const delta = Math.abs(((windDirection - heading + 540) % 360) - 180);
         const positionDistance = validAirportPoint(aircraft) && validAirportPoint(end)
