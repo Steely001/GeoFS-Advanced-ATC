@@ -107,7 +107,7 @@ assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?state\.aiPanelLastFr
   'A COM frequency change must cancel the previous Approach schedule');
 assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?stopAiPrivateChannel\(\)/,
   'Approach session timers must be cleared when the userscript unloads');
-assert.match(source, /workerBuild !== '4\.31\.0'/,
+assert.match(source, /workerBuild !== '4\.31\.1'/,
   'The pilot client must require the matching Worker build before enabling the new plan contract');
 assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
   'Coordination telemetry must not run on the Live Map refresh cycle');
@@ -153,6 +153,6 @@ assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
   'A partial taxi route must stop short instead of implying a runway holding point');
 assert.match(source, /flightPlanSignature\(flightPlan\)/,
   'Changes to the active flight plan must be detected during the departure session');
-assert.match(source, /workerBuild !== '4\.31\.0'/,
+assert.match(source, /workerBuild !== '4\.31\.1'/,
   'The userscript must require the matching 4.31.1 Worker build');
 console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
