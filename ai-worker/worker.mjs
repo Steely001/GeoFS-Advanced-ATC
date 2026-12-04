@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.29.0';
+const WORKER_BUILD = '4.29.1';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -48,7 +48,7 @@ CLEARANCE
 - If origin/destination/route details are missing, ask one focused question.
 
 GROUND
-- Handle GeoFS startup, pushback, stand/parking, taxi routes and simulated runway crossings.
+- Handle GeoFS startup, pushback, stand/parking, taxi routes and simulated runway crossings. Never issue taxi, startup or pushback instructions unless the aircraft telemetry positively confirms onGround=true; if airborne or unknown, tell the pilot to return to Ground after landing.
 - For taxi-to-runway, use only the deterministic chart route supplied by the client. A complete route ends at a charted hold; a partial route ends at a charted taxiway node near the runway. Never fabricate a taxiway or holding point.
 - A partial route is explicitly a game stop point, not a mapped holding point.
 - A simulated runway crossing/entry action is blocked when the available GeoFS snapshot positively shows an aircraft on the runway surface. If the snapshot or runway geometry is missing or stale, use the permissive gameplay fallback and clearly state that runway occupancy was not fully checked; nearby traffic off the runway produces a caution.
@@ -255,6 +255,11 @@ function needsHumanGroundRunwayOperation(text) {
 
 function isOrdinaryGroundTaxiRequest(text) {
   return /\b(?:taxi|push\s?back|startup|start[- ]?up|parking|stand|gate)\b/i.test(text)
+    && !needsHumanEmergency(text) && !needsHumanGroundRunwayOperation(text);
+}
+
+function isGroundTaxiMovementRequest(text) {
+  return /\b(?:request\s+(?:a\s+)?taxi|request\s+to\s+taxi|taxi\s+(?:to|via)\b|push\s?back|pushback|request\s+(?:engine\s+)?startup|startup)\b/i.test(text)
     && !needsHumanEmergency(text) && !needsHumanGroundRunwayOperation(text);
 }
 
@@ -1120,6 +1125,14 @@ export default {
       if (checked.value.simulationMode === 'GEOFS_ROLEPLAY') {
         if (needsHumanEmergency(checked.value.pilotMessage) && !hasPriorSimEmergencyAcknowledgement(checked.value)) {
           return jsonResponse({ ok: true, ...requestMeta, decision: 'respond', reply: geoFsSimEmergencyReply(checked.value) }, 200, origin);
+        }
+        if (checked.value.service === 'GROUND'
+            && isGroundTaxiMovementRequest(checked.value.pilotMessage)
+            && checked.value.aircraft.onGround !== true) {
+          return jsonResponse({
+            ok: true, ...requestMeta, decision: 'respond',
+            reply: `${checked.value.callsign}, you are airborne. Ground taxi and pushback instructions are available after landing and confirmed ground contact.`
+          }, 200, origin);
         }
         const simRunwayIntent = getSimulationRunwayIntent(checked.value.pilotMessage, checked.value.service);
         const coordination = await updateAirportTrafficCoordinator(env, checked.value, simRunwayIntent);
