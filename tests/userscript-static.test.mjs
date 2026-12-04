@@ -95,7 +95,7 @@ assert.match(source, /APPROACH_VECTOR_MONITOR_MS = 1000/,
   'Approach vector schedules must be checked locally without repeated model requests');
 assert.match(source, /const target = destinationPoint\([\s\S]*?session\.approachBearing \+ 180[\s\S]*?step\.targetDistanceNm[\s\S]*?const liveHeading = target[\s\S]*?initialBearingDegrees\(aircraft\.lat, aircraft\.lon/,
   'Every scheduled Approach vector must be recalculated from the live aircraft position on the approach side of the threshold');
-assert.match(source, /approachPlan\.initialTargetDistanceNm[\s\S]*?targetDistanceNm/,
+assert.match(source, /plan\.initialTargetDistanceNm[\s\S]*?targetDistanceNm/,
   'Approach schedules must contain distance targets rather than static model-generated headings');
 assert.match(source, /filter\(item => \{[\s\S]*?UNKNOWN[\s\S]*?\}\)\.slice\(0, 3\)/,
   'Unidentified multiplayer tracks must not create visible Approach conflict alerts');
