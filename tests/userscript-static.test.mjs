@@ -131,9 +131,9 @@ assert.doesNotMatch(source, /!flightPlan\?\.available \|\| !stationContext\.char
   'A loaded flight plan is preferred but must not be a hard prerequisite for Ground departure assistance');
 assert.match(source, /async function sendProactiveAiPanelRequest\(proactiveIntent, pilotMessage, options = \{\}\)/,
   'The pilot client must support automatic Worker requests without manual pilot prompts');
-assert.match(source, /AI_TRAFFIC_VECTOR_COOLDOWN_MS = 60 \\* 1000/,
+assert.match(source, /AI_TRAFFIC_VECTOR_COOLDOWN_MS = 60 \* 1000/,
   'Proactive conflict vectors must be rate-limited per conflicting aircraft');
-assert.match(source, /const vectorKey = context\\.icao \\+ ':' \\+ other/,
+assert.match(source, /const vectorKey = context\.icao \+ ':' \+ other/,
   'A new conflicting aircraft should not be hidden by another traffic target cooldown');
 assert.match(source, /sendProactiveAiPanelRequest\([\s\S]*?'traffic_avoidance'/,
   'Approach conflict alerts must trigger an automatic vector request');
