@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.31.1';
+const WORKER_BUILD = '4.32.0';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -866,6 +866,197 @@ function geoFsDistanceNm(a, b) {
   return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+function initialBearingDegreesBetween(from, to) {
+  const rad = Math.PI / 180;
+  const lat1 = Number(from?.lat) * rad;
+  const lat2 = Number(to?.lat) * rad;
+  const deltaLon = (Number(to?.lon) - Number(from?.lon)) * rad;
+  const y = Math.sin(deltaLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2)
+    - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
+  if (![lat1, lat2, deltaLon, x, y].every(Number.isFinite)
+      || Math.abs(x) + Math.abs(y) < 1e-12) return null;
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+function destinationPointNm(point, bearingDegrees, distanceNm) {
+  const rad = Math.PI / 180;
+  const angular = Number(distanceNm) / 3440.065;
+  const bearing = Number(bearingDegrees) * rad;
+  const lat1 = Number(point?.lat) * rad;
+  const lon1 = Number(point?.lon) * rad;
+  if (![angular, bearing, lat1, lon1].every(Number.isFinite)) return null;
+  const sinLat2 = Math.sin(lat1) * Math.cos(angular)
+    + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing);
+  const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+  const lon2 = lon1 + Math.atan2(
+    Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
+    Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2)
+  );
+  const result = { lat: lat2 / rad, lon: ((lon2 / rad + 540) % 360) - 180 };
+  return Number.isFinite(result.lat) && Number.isFinite(result.lon) ? result : null;
+}
+
+// Approach guidance is geometry-driven. The Worker returns distance triggers and
+// chart-axis target distances; the simulator client calculates each heading from
+// the aircraft's live position when the trigger is reached.
+function buildSimApproachVectorOutput(payload) {
+  const callsign = cleanText(payload?.callsign || 'Aircraft', 24);
+  const runway = selectedApproachRunway(payload);
+  if (!runway) {
+    return { decision: 'respond', reply: `${callsign}, confirm the runway for vectors.` };
+  }
+  if (!(payload?.airport?.runways || []).some(item => String(item).toUpperCase() === runway)) {
+    return { decision: 'respond', reply: `${callsign}, runway ${runway} is not listed at this airport.` };
+  }
+  const aircraft = payload.aircraft || {};
+  if (aircraft.onGround === true) {
+    return { decision: 'respond', reply: `${callsign}, request vectors once airborne.` };
+  }
+  if (![aircraft.lat, aircraft.lon].every(value => value != null && Number.isFinite(Number(value)))) {
+    return { decision: 'respond', reply: `${callsign}, unable to establish a position for runway ${runway} vectors.` };
+  }
+  const runwayRecord = (payload.airport?.runwayGeometry || []).find(item =>
+    Array.isArray(item?.ends) && item.ends.some(end => String(end?.id || '').toUpperCase() === runway));
+  const threshold = runwayRecord?.ends?.find(end => String(end?.id || '').toUpperCase() === runway);
+  const reciprocal = runwayRecord?.ends?.find(end => String(end?.id || '').toUpperCase() !== runway);
+  if (!threshold || !reciprocal
+      || ![threshold.lat, threshold.lon, reciprocal.lat, reciprocal.lon]
+        .every(value => value != null && Number.isFinite(Number(value)))) {
+    return { decision: 'respond', reply: `${callsign}, vectors for runway ${runway} are unavailable at this time.` };
+  }
+
+  const currentDistanceNm = geoFsDistanceNm(aircraft, threshold);
+  if (!Number.isFinite(currentDistanceNm) || currentDistanceNm < 1.7 || currentDistanceNm > 60) {
+    return { decision: 'respond', reply: currentDistanceNm > 60
+      ? `${callsign}, runway ${runway} vectors will be available closer to the airport.`
+      : `${callsign}, continue toward runway ${runway}.` };
+  }
+  const approachBearing = initialBearingDegreesBetween(threshold, reciprocal);
+  if (approachBearing == null) {
+    return { decision: 'respond', reply: `${callsign}, vectors for runway ${runway} are unavailable at this time.` };
+  }
+
+  let steps;
+  let initialTargetDistanceNm;
+  if (currentDistanceNm > 24) {
+    initialTargetDistanceNm = 20;
+    steps = [
+      { triggerDistanceNm: 20, targetDistanceNm: 10 },
+      { triggerDistanceNm: 10, targetDistanceNm: 3 },
+      { triggerDistanceNm: 3, targetDistanceNm: 0 }
+    ];
+  } else if (currentDistanceNm > 12) {
+    initialTargetDistanceNm = 8;
+    steps = [
+      { triggerDistanceNm: 8, targetDistanceNm: 4 },
+      { triggerDistanceNm: 4, targetDistanceNm: 1.5 },
+      { triggerDistanceNm: 1.5, targetDistanceNm: 0 }
+    ];
+  } else if (currentDistanceNm > 6) {
+    initialTargetDistanceNm = 4;
+    steps = [
+      { triggerDistanceNm: 4, targetDistanceNm: 1.5 },
+      { triggerDistanceNm: 1.5, targetDistanceNm: 0 }
+    ];
+  } else if (currentDistanceNm > 4) {
+    initialTargetDistanceNm = 2.4;
+    steps = [
+      { triggerDistanceNm: 2.4, targetDistanceNm: 1 },
+      { triggerDistanceNm: 1, targetDistanceNm: 0 }
+    ];
+  } else if (currentDistanceNm > 2.5) {
+    initialTargetDistanceNm = 1.2;
+    steps = [{ triggerDistanceNm: 1.2, targetDistanceNm: 0 }];
+  } else {
+    initialTargetDistanceNm = 0;
+    steps = [];
+  }
+
+  if (steps.length) {
+    const firstTarget = destinationPointNm(threshold, approachBearing, initialTargetDistanceNm);
+    const heading = firstTarget
+      ? initialBearingDegreesBetween(aircraft, firstTarget) : null;
+    if (heading == null) {
+      return { decision: 'respond', reply: `${callsign}, vectors for runway ${runway} are unavailable at this time.` };
+    }
+    const headingText = String(Math.round(heading) % 360).padStart(3, '0');
+    return {
+      decision: 'respond',
+      reply: `${callsign}, turn heading ${headingText} for runway ${runway}.`,
+      approachPlan: {
+        runway,
+        approachBearing,
+        initialTargetDistanceNm,
+        steps
+      }
+    };
+  }
+
+  const heading = initialBearingDegreesBetween(aircraft, threshold);
+  if (heading == null) {
+    return { decision: 'respond', reply: `${callsign}, continue toward runway ${runway}.` };
+  }
+  return {
+    decision: 'respond',
+    reply: `${callsign}, turn heading ${String(Math.round(heading) % 360).padStart(3, '0')} direct to runway ${runway}.`
+  };
+}
+
+function isKnownTrafficCallsign(value) {
+  const callsign = cleanText(value, 24).toUpperCase();
+  return Boolean(callsign) && !['UNKNOWN', 'N/A', 'NA', 'NONE', 'NULL', 'AIRCRAFT'].includes(callsign);
+}
+
+function buildTrafficAvoidanceOutput(payload) {
+  const conflicts = Array.isArray(payload?.airportCoordination?.conflicts)
+    ? payload.airportCoordination.conflicts.slice(0, 3) : [];
+  const players = Array.isArray(payload?.trafficSnapshot?.players) ? payload.trafficSnapshot.players : [];
+  const own = payload?.aircraft || {};
+  if (!payload?.trafficSnapshot?.available || !conflicts.length
+      || ![own.speedKnots, own.heading].every(value => value != null && Number.isFinite(Number(value)))) {
+    return { decision: 'ignore', reply: '' };
+  }
+
+  const tracks = [];
+  for (const conflict of conflicts) {
+    const callsign = cleanText(conflict?.callsign || '', 24).toUpperCase();
+    if (!isKnownTrafficCallsign(callsign)) return { decision: 'ignore', reply: '' };
+    const matches = players.filter(player => cleanText(player?.callsign || '', 24).toUpperCase() === callsign);
+    if (matches.length !== 1) return { decision: 'ignore', reply: '' };
+    const other = matches[0];
+    if (![other.lat, other.lon, other.speedKnots, other.heading, other.altitudeFt]
+      .every(value => value != null && Number.isFinite(Number(value)))) return { decision: 'ignore', reply: '' };
+    const currentDistance = projectedGeoFsTrafficDistanceNm(own, other, Number(own.heading));
+    if (currentDistance == null) return { decision: 'ignore', reply: '' };
+    tracks.push({ other, currentDistance });
+  }
+
+  let bestHeading = null;
+  let bestScore = -Infinity;
+  for (let candidate = 0; candidate < 360; candidate += 5) {
+    const turn = Math.abs(((candidate - Number(own.heading) + 540) % 360) - 180);
+    if (turn < 10 || turn > 120) continue;
+    const improvements = tracks.map(({ other, currentDistance }) => {
+      const proposed = projectedGeoFsTrafficDistanceNm(own, other, candidate);
+      return proposed == null ? -Infinity : proposed - currentDistance;
+    });
+    if (!improvements.every(value => Number.isFinite(value) && value >= 0.08)) continue;
+    const score = Math.min(...improvements) - turn * 0.0005;
+    if (score > bestScore) {
+      bestScore = score;
+      bestHeading = candidate;
+    }
+  }
+
+  if (bestHeading == null) return { decision: 'ignore', reply: '' };
+  const pilotCallsign = cleanText(payload?.callsign || 'Aircraft', 24);
+  return {
+    decision: 'respond',
+    reply: `${pilotCallsign}, turn heading ${String(bestHeading).padStart(3, '0')} to avoid traffic.`
+  };
+}
+
 function validateApproachPlan(payload, modelOutput, initialReply) {
   if (payload?.simulationMode !== 'GEOFS_ROLEPLAY' || payload?.service !== 'APPROACH'
       || payload?.proactiveIntent === 'traffic_avoidance'
@@ -1416,6 +1607,22 @@ export default {
         return jsonResponse({ error: 'AI service is temporarily unavailable.' }, 503, origin);
       }
       if (!rate?.allowed) return jsonResponse({ error: rate?.reason || 'AI request limit reached.' }, 429, origin);
+
+      if (checked.value.simulationMode === 'GEOFS_ROLEPLAY'
+          && checked.value.service === 'APPROACH'
+          && checked.value.proactiveIntent === 'traffic_avoidance') {
+        return jsonResponse({
+          ok: true, ...requestMeta, ...buildTrafficAvoidanceOutput(checked.value)
+        }, 200, origin);
+      }
+      if (checked.value.simulationMode === 'GEOFS_ROLEPLAY'
+          && checked.value.service === 'APPROACH'
+          && checked.value.proactiveIntent !== 'traffic_avoidance'
+          && isSimApproachVectorRequest(checked.value)) {
+        return jsonResponse({
+          ok: true, ...requestMeta, ...buildSimApproachVectorOutput(checked.value)
+        }, 200, origin);
+      }
 
       try {
         const { parsed } = await callGemini(checked.value, env);
