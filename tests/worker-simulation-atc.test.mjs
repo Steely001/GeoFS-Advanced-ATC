@@ -668,9 +668,10 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /nearby GeoFS traffic/i);
-  assert.match(json.reply, /GAME-ONLY avoidance vector/i);
-  assert.match(json.reply, /does not provide real-world separation assurance/i);
+  assert.match(json.reply, /nearby traffic:/i);
+  assert.match(json.reply, /GeoFS proximity alert:/i);
+  assert.match(json.reply, /coordinate with Approach/i);
+  assert.doesNotMatch(json.reply, /avoidance vector|turn toward heading/i);
 }
 
 
