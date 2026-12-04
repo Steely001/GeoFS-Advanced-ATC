@@ -635,13 +635,13 @@ for (const [index, pilotMessage] of [
   assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /three future vector updates/i);
 }
 
-// An invalid chart runway cannot produce a future automatic-vector plan.
+// A model cannot redirect the pilot to a different charted runway.
 {
   nextModelDecision = {
     decision: 'respond',
     reply: 'N123AB, turn heading 090 and maintain 3000 ft.',
     approachPlan: {
-      runway: '99X',
+      runway: '34R',
       steps: [
         { triggerDistanceNm: 3.8, reply: 'N123AB, turn heading 075 and maintain 3000 ft.' },
         { triggerDistanceNm: 1.8, reply: 'N123AB, turn heading 060 and descend to 2000 ft.' }
@@ -656,7 +656,7 @@ for (const [index, pilotMessage] of [
     aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 180 },
     distanceFromAirportNm: 8,
     airport: {
-      icao: 'KSEA', name: 'Seattle Tacoma', runways: ['16L'], taxiways: [], gates: [], holdingPoints: [], metar: '',
+      icao: 'KSEA', name: 'Seattle Tacoma', runways: ['16L', '34R'], taxiways: [], gates: [], holdingPoints: [], metar: '',
       runwayGeometry: [{
         widthM: 45,
         ends: [
