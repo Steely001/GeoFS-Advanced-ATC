@@ -330,7 +330,7 @@ The private AI panel is served directly by the project's Cloudflare Worker. Gemi
 The Worker creates one SQLite-backed Durable Object for each airport ICAO. It stores:
 
 - Recent pilot telemetry and fresh multiplayer tracks.
-- Explicit departure and arrival queue requests, ordered by request time for each runway.
+- Explicit departure and arrival queue requests, ordered by request time for each physical runway; reciprocal directions such as 09L and 27R share one sequence and runway lock.
 - A shared runway-operation lock so two Tower requests cannot simultaneously receive a simulated runway operation on the same runway.
 - Short-lived leases so abandoned queue entries and stale operations do not remain indefinitely.
 
@@ -339,7 +339,7 @@ Pilots join the queue by making an explicit request and including the runway. Ex
 - Tower: “request departure sequence runway 09L”
 - Approach or Tower: “request arrival sequence runway 09L”
 
-A landing-clearance request on Tower also creates or refreshes an arrival entry. A takeoff-clearance request creates or refreshes a departure entry. Queue order is FIFO per runway; arrivals and departures share the order by request time. This is a simple game sequencing model, not an algorithm for real-world arrival/departure priorities.
+A landing-clearance request on Tower also creates or refreshes an arrival entry. A takeoff-clearance request creates or refreshes a departure entry. Queue order is FIFO per physical runway; reciprocal directions share the same sequence, and arrivals and departures share the order by request time. This is a simple game sequencing model, not an algorithm for real-world arrival/departure priorities.
 
 ### Traffic conflict monitoring
 
@@ -357,7 +357,7 @@ The coordinator checks fresh multiplayer positions, altitude, speed and heading 
 ### Important limitations
 
 - Queue membership is explicit: the system does not infer a departure intention solely because an aircraft is parked near a taxiway or runway.
-- Sequence order is first-requested per runway and is shared by departures and arrivals. The system does not model real-world arrival/departure priority, wake turbulence or published separation procedures.
+- Sequence order is first-requested per physical runway; reciprocal directions share the same queue and lock, and departures and arrivals are sequenced by request time. The system does not model real-world arrival/departure priority, wake turbulence or published separation procedures.
 - Conflict alerts use coarse GeoFS gameplay heuristics, not real-world separation minima. They depend on fresh multiplayer data and do not guarantee that every conflict is detected.
 - Intersecting-runway coordination, closures, temporary restrictions and all airport surface traffic rules are not modelled.
 - Occupancy checks require fresh, confirmed ground telemetry for another aircraft. A missing or stale snapshot cannot prove that a runway is clear.
