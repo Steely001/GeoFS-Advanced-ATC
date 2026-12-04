@@ -4926,7 +4926,13 @@
     }
 
     const towerFrequency = findAiServiceFrequency(stationContext.airport, 'TOWER');
-    if (!towerFrequency) return false;
+    if (!towerFrequency) {
+      sendAiDepartureSetupPrompt(
+        stationContext, aircraft, 'tower-frequency',
+        'The runway and taxi route are available, but this airport frequency directory has no Tower entry. Automatic departure handoff cannot start; check the airport frequency list or use a published human-controlled Tower frequency.'
+      );
+      return false;
+    }
     const departureFrequency = findAiServiceFrequency(stationContext.airport, 'DEPARTURE');
     const controlFrequency = findAiServiceFrequency(stationContext.airport, 'CONTROL');
     const dptIndex = (flightPlan?.waypoints || []).findIndex(wp => wp.type === 'DPT');
