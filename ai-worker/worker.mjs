@@ -284,7 +284,8 @@ function isGroundTaxiMovementRequest(text) {
 
 function isAircraftConfirmedOnAirportGround(payload) {
   const aircraft = payload?.aircraft;
-  if (aircraft?.onGround !== true || !Number.isFinite(Number(aircraft.altitudeFt))) return false;
+  if (aircraft?.onGround !== true || aircraft.altitudeFt == null || aircraft.altitudeFt === ''
+      || !Number.isFinite(Number(aircraft.altitudeFt))) return false;
   const rawElevation = payload?.airport?.elevationFt;
   const elevationFt = rawElevation == null || rawElevation === '' ? NaN : Number(rawElevation);
   if (Number.isFinite(elevationFt) && Math.abs(Number(aircraft.altitudeFt) - elevationFt) > 150) return false;
