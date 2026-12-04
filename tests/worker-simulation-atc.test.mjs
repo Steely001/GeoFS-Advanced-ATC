@@ -330,7 +330,7 @@ for (const [index, pilotMessage] of [
     airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L', '27R'], taxiways: [], gates: [], holdingPoints: [], metar: '',
       runwayGeometry: [{ widthM: 45, ends: [{ id: '09L', lat: 47.45, lon: -122.31 }, { id: '27R', lat: 47.45, lon: -122.29 }] }] },
     trafficSnapshot: { available: true, observedAt: Date.now(), source: 'GeoFS multiplayer user cache', radiusNm: 20,
-      players: [{ callsign: 'GEOFS22', lat: 47.45, lon: -122.3001, altitudeFt: 0, distanceNm: 0.1, bearing: 90, relativeAltitudeFt: 0 }] },
+      players: [{ callsign: 'GEOFS22', lat: 47.45, lon: -122.3001, altitudeFt: 0, onGround: true, distanceNm: 0.1, bearing: 90, relativeAltitudeFt: 0 }] },
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
