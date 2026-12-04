@@ -631,7 +631,8 @@ for (const [index, pilotMessage] of [
   assert.match(json.reply, /heading 090/i);
   assert.deepEqual(json.approachPlan, nextModelDecision.approachPlan);
   assert.equal(lastGeminiPayload.generationConfig.responseJsonSchema.properties.approachPlan.type, 'object');
-  assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /two or three future vector updates/i);
+  assert.deepEqual(lastGeminiPayload.generationConfig.responseJsonSchema.required, ['decision', 'reply', 'approachPlan']);
+  assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /three future vector updates/i);
 }
 
 // An invalid chart runway cannot produce a future automatic-vector plan.
