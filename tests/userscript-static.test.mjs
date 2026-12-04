@@ -22,8 +22,10 @@ assert.match(source, /profile\.requiresChart && !chart/,
   'Only chart-dependent services should be blocked when no chart is available');
 assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
   'Pilot requests must be explicitly marked as GeoFS-only simulation');
-assert.match(source, /onGround: aircraft\.onGround === true/,
-  'Pilot requests must transmit the positively confirmed GeoFS ground-contact state');
+assert.match(source, /onGround: isAiAircraftConfirmedOnAirportGround\(liveAircraft, stationContext\)/,
+  'Pilot requests must transmit the airport-elevation-validated ground-contact state');
+assert.match(source, /onGround: isAiAircraftConfirmedOnAirportGround\(aircraft, context\)/,
+  'Coordination heartbeats must use the same validated ground-contact state');
 assert.match(source, /isAiAircraftConfirmedOnAirportGround\(liveAircraft, stationContext\)/,
   'The pilot panel must confirm local ground contact before calculating a taxi route');
 assert.match(source, /normalizedResult\.groundBlocked === true/,
