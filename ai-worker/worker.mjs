@@ -71,8 +71,8 @@ DIRECTOR
 - You may issue GeoFS-only simulated terminal vectors, sequencing suggestions and altitude assignments for the game aircraft, using supplied GeoFS telemetry. Do not invent traffic, real procedures or real-world separation.
 
 APPROACH
-- Be a proactive, cooperative arrival controller. When the pilot first requests vectors and a runway can be identified from the current request or recent conversation, issue the immediate vector and include an approachPlan with two or three future vector updates. Do not make the pilot request each update.
-- Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Order trigger distances from farther to nearer, with clearly spaced triggers.
+- Be a proactive, cooperative arrival controller. When the pilot first requests vectors and a runway can be identified from the current request or recent conversation, issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
+- Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
 - The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
 - Do not invent traffic, real procedures, waypoints, chart geometry, or real-world separation. These are GeoFS role-play instructions only.
 
@@ -416,6 +416,9 @@ async function callGemini(payload, env) {
     parts: [{ text: entry.text }]
   }));
   const contents = [...history, { role: 'user', parts: [{ text: JSON.stringify(requestContext) }] }];
+  const requiredResponseFields = payload.service === 'APPROACH' && isSimVectorRequest(payload.pilotMessage)
+    ? ['decision', 'reply', 'approachPlan']
+    : ['decision', 'reply'];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const apiResponse = await fetch(url, {
     method: 'POST',
@@ -456,7 +459,7 @@ async function callGemini(payload, env) {
               additionalProperties: false
             }
           },
-          required: ['decision', 'reply'],
+          required: requiredResponseFields,
           additionalProperties: false
         }
       }
