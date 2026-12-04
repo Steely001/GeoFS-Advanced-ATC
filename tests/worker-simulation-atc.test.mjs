@@ -695,15 +695,15 @@ for (const [index, pilotMessage] of [
     simulationMode: 'GEOFS_ROLEPLAY',
     pilotMessage: 'Approach, request vectors to runway 13L.',
     conversation: [],
-    aircraft: { type: 'C172', lat: 47.43, lon: -122.37, altitudeFt: 5000, speedKnots: 100, heading: 180, onGround: false },
+    aircraft: { type: 'C172', lat: 47.50, lon: -122.43, altitudeFt: 5000, speedKnots: 100, heading: 180, onGround: false },
     distanceFromAirportNm: 8,
     airport: {
       icao: 'KSEA', name: 'Seattle Tacoma', runways: ['13L', '31R'], taxiways: [], gates: [], holdingPoints: [], metar: '',
       runwayGeometry: [{
         widthM: 45,
         ends: [
-          { id: '13L', lat: 47.36, lon: -122.30 },
-          { id: '31R', lat: 47.40, lon: -122.34 }
+          { id: '13L', lat: 47.40, lon: -122.34 },
+          { id: '31R', lat: 47.36, lon: -122.30 }
         ]
       }]
     },
@@ -716,9 +716,9 @@ for (const [index, pilotMessage] of [
   assert.match(json.reply, /heading \d{3}.*runway 13L/i);
   assert.equal(json.approachPlan.runway, '13L');
   assert.equal(json.approachPlan.steps.length, 2);
-  assert.deepEqual(json.approachPlan.steps.map(step => step.triggerDistanceNm), [2.4, 1]);
-  assert.deepEqual(json.approachPlan.steps.map(step => step.targetDistanceNm), [1, 0]);
-  assert.equal(json.approachPlan.initialTargetDistanceNm, 2.4);
+  assert.deepEqual(json.approachPlan.steps.map(step => step.triggerDistanceNm), [4, 1.5]);
+  assert.deepEqual(json.approachPlan.steps.map(step => step.targetDistanceNm), [1.5, 0]);
+  assert.equal(json.approachPlan.initialTargetDistanceNm, 4);
   assert.equal(geminiCalls, beforeGemini, 'A selected-runway vector request is handled deterministically.');
 }
 
