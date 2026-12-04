@@ -1,0 +1,37 @@
+name: GeoFS ATC Desk CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax checks
+        run: |
+          node --check ai-worker/worker.mjs
+          node --check ai-worker/airport-traffic-coordinator.mjs
+          node --check GeoFS_ATC_Desk_v4.29.0.user.js
+      - name: Airport traffic coordinator tests
+        run: node tests/airport-traffic-coordinator.test.mjs
+      - name: Worker coordinator integration tests
+        run: node tests/worker-airport-coordinator.test.mjs
+      - name: Worker simulation regression tests
+        run: node tests/worker-simulation-atc.test.mjs
+      - name: Userscript static regression tests
+        run: node tests/userscript-static.test.mjs
+      - name: Frequency parser regression tests
+        run: node tests/frequency-parser.test.mjs
