@@ -484,7 +484,7 @@ for (const [index, pilotMessage] of [
   assert.equal(status, 200);
   assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
-  assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
+  assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
 }
 // Director is a distinct supported service and may issue bounded game-only terminal vectors.
 {
@@ -587,7 +587,7 @@ for (const [index, pilotMessage] of [
   assert.equal(status, 200);
   assert.equal(json.workerBuild, '4.29.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
-  assert.match(json.reply, /contact TOWER on 118\\.700 MHz/i);
+  assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
 }
 
