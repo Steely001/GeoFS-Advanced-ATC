@@ -772,7 +772,7 @@ function validateApproachPlan(payload, modelOutput, initialReply) {
     ...(Array.isArray(payload.conversation) ? payload.conversation.map(entry => String(entry?.text || '')) : []),
     String(payload.pilotMessage || '')
   ].join(' ');
-  const runwayMentions = [...runwayContext.matchAll(/\\b(?:runway|rwy)\\s*(0?\\d{1,2})\\s*([LRC])?\\b/gi)];
+  const runwayMentions = [...runwayContext.matchAll(/\b(?:runway|rwy)\s*(0?\d{1,2})\s*([LRC])?\b/gi)];
   if (runwayMentions.length) {
     const latestMention = runwayMentions[runwayMentions.length - 1];
     const selectedRunway = String(Number(latestMention[1])).padStart(2, '0') + String(latestMention[2] || '').toUpperCase();
