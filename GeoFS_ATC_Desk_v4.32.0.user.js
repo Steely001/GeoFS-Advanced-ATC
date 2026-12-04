@@ -4047,8 +4047,8 @@
 
     const aircraft = getLocalAiAircraftData();
     if (!aircraft || aircraft.onGround === true
-        || !Number.isFinite(aircraft.altitudeFt) || aircraft.speedKnots == null
-        || aircraft.heading == null) {
+        || aircraft.lat == null || aircraft.lon == null
+        || !Number.isFinite(Number(aircraft.lat)) || !Number.isFinite(Number(aircraft.lon))) {
       if (aircraft?.onGround === true) stopApproachVectorSession('Approach sequence complete · aircraft on the ground.');
       return;
     }
