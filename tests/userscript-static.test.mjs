@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.31.0.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.31.1.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -24,6 +24,8 @@ assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
   'Pilot requests must be explicitly marked as GeoFS-only simulation');
 assert.match(source, /onGround: isAiAircraftConfirmedOnAirportGround\(liveAircraft, stationContext\)/,
   'Pilot requests must transmit the airport-elevation-validated ground-contact state');
+assert.match(source, /animation\.groundContact, animation\.onGround, aircraft\.groundContact, aircraft\.onGround\][\s\S]*?value === true \|\| value === 1 \|\| value === '1'/,
+  'GeoFS ground contact must accept both boolean true and numeric 1 representations');
 assert.match(source, /onGround: isAiAircraftConfirmedOnAirportGround\(aircraft, context\)/,
   'Coordination heartbeats must use the same validated ground-contact state');
 assert.match(source, /isAiAircraftConfirmedOnAirportGround\(liveAircraft, stationContext\)/,
@@ -105,7 +107,7 @@ assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?state\.aiPanelLastFr
   'A COM frequency change must cancel the previous Approach schedule');
 assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?stopAiPrivateChannel\(\)/,
   'Approach session timers must be cleared when the userscript unloads');
-assert.match(source, /workerBuild !== '4\.31\.0'/,
+assert.match(source, /workerBuild !== '4\.31\.1'/,
   'The pilot client must require the matching Worker build before enabling the new plan contract');
 assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
   'Coordination telemetry must not run on the Live Map refresh cycle');
@@ -151,6 +153,6 @@ assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
   'A partial taxi route must stop short instead of implying a runway holding point');
 assert.match(source, /flightPlanSignature\(flightPlan\)/,
   'Changes to the active flight plan must be detected during the departure session');
-assert.match(source, /workerBuild !== '4\.31\.0'/,
-  'The userscript must require the matching 4.31.0 Worker build');
+assert.match(source, /workerBuild !== '4\.31\.1'/,
+  'The userscript must require the matching 4.31.1 Worker build');
 console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
