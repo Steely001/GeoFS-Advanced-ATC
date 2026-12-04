@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.29.2';
+const WORKER_BUILD = '4.30.0';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -71,8 +71,10 @@ DIRECTOR
 - You may issue GeoFS-only simulated terminal vectors, sequencing suggestions and altitude assignments for the game aircraft, using supplied GeoFS telemetry. Do not invent traffic, real procedures or real-world separation.
 
 APPROACH
-- You may issue GeoFS-only simulated heading/vector and altitude assignments for the game aircraft. Use the aircraft's current heading/altitude, requested runway/destination, supplied chart geometry and traffic snapshot. Keep headings within 000–359 and altitudes within the bounded GeoFS game range, expressed in feet. Do not invent real procedures or imply real-world validity.
-- Use traffic snapshot entries for game traffic advisories. If traffic data is absent, mark traffic as unknown. Do not claim real-world separation.
+- Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Then issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
+- Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
+- The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
+- Do not invent traffic, real procedures, waypoints, chart geometry, or real-world separation. These are GeoFS role-play instructions only.
 
 DEPARTURE
 - You may issue GeoFS-only simulated departure vectors, game altitude assignments and squawk codes, based on aircraft state and pilot-provided destination/route. Do not invent named real procedures.
@@ -414,6 +416,9 @@ async function callGemini(payload, env) {
     parts: [{ text: entry.text }]
   }));
   const contents = [...history, { role: 'user', parts: [{ text: JSON.stringify(requestContext) }] }];
+  const requiredResponseFields = payload.service === 'APPROACH' && isSimVectorRequest(payload.pilotMessage)
+    ? ['decision', 'reply', 'approachPlan']
+    : ['decision', 'reply'];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const apiResponse = await fetch(url, {
     method: 'POST',
@@ -426,15 +431,35 @@ async function callGemini(payload, env) {
       contents,
       generationConfig: {
         temperature: 0.30,
-        maxOutputTokens: 180,
+        maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 480 : 180,
         responseMimeType: 'application/json',
         responseJsonSchema: {
           type: 'object',
           properties: {
             decision: { type: 'string', enum: ['respond', 'ignore', 'human_required'] },
-            reply: { type: 'string' }
+            reply: { type: 'string' },
+            approachPlan: {
+              type: 'object',
+              properties: {
+                runway: { type: 'string' },
+                steps: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      triggerDistanceNm: { type: 'number' },
+                      reply: { type: 'string' }
+                    },
+                    required: ['triggerDistanceNm', 'reply'],
+                    additionalProperties: false
+                  }
+                }
+              },
+              required: ['runway', 'steps'],
+              additionalProperties: false
+            }
           },
-          required: ['decision', 'reply'],
+          required: requiredResponseFields,
           additionalProperties: false
         }
       }
@@ -725,6 +750,74 @@ function validateSimInstructionText(payload, reply) {
   return true;
 }
 
+function geoFsDistanceNm(a, b) {
+  const rad = Math.PI / 180;
+  const p1 = Number(a?.lat) * rad;
+  const p2 = Number(b?.lat) * rad;
+  const dp = (Number(b?.lat) - Number(a?.lat)) * rad;
+  const dl = (Number(b?.lon) - Number(a?.lon)) * rad;
+  if (![p1, p2, dp, dl].every(Number.isFinite)) return NaN;
+  const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function validateApproachPlan(payload, modelOutput, initialReply) {
+  if (payload?.simulationMode !== 'GEOFS_ROLEPLAY' || payload?.service !== 'APPROACH'
+      || !isSimVectorRequest(payload?.pilotMessage) || !isObject(modelOutput?.approachPlan)) return null;
+
+  const plan = modelOutput.approachPlan;
+  const runway = cleanText(plan.runway, 6).toUpperCase();
+  if (!runway || !(payload.airport?.runways || []).some(item => String(item).toUpperCase() === runway)) return null;
+  const runwayContext = [
+    ...(Array.isArray(payload.conversation) ? payload.conversation.map(entry => String(entry?.text || '')) : []),
+    String(payload.pilotMessage || '')
+  ].join(' ');
+  const runwayMentions = [...runwayContext.matchAll(/\b(?:runway|rwy)\s*(0?\d{1,2})\s*([LRC])?\b/gi)];
+  if (runwayMentions.length) {
+    const latestMention = runwayMentions[runwayMentions.length - 1];
+    const selectedRunway = String(Number(latestMention[1])).padStart(2, '0') + String(latestMention[2] || '').toUpperCase();
+    if (selectedRunway !== runway) return null;
+  }
+  const runwayRecord = (payload.airport?.runwayGeometry || []).find(item =>
+    Array.isArray(item?.ends) && item.ends.some(end => String(end?.id || '').toUpperCase() === runway));
+  const threshold = runwayRecord?.ends?.find(end => String(end?.id || '').toUpperCase() === runway);
+  if (!threshold || payload.aircraft?.lat == null || payload.aircraft?.lon == null) return null;
+
+  const currentDistanceNm = geoFsDistanceNm(payload.aircraft, threshold);
+  if (!Number.isFinite(currentDistanceNm) || currentDistanceNm < 2.5 || currentDistanceNm > 60) return null;
+  if (!Array.isArray(plan.steps) || plan.steps.length < 2) return null;
+
+  const initialHeadingMatch = String(initialReply || '').match(/\b(?:heading|vector)\s*(?:to\s*)?(\d{1,3})\b/i);
+  const initialAltitudeMatch = String(initialReply || '').match(/\b(?:climb|descend|maintain|altitude)\s*(?:to|at|of)?\s*(\d{3,5})\s*(?:ft|feet)?\b/i);
+  let previousDistanceNm = currentDistanceNm;
+  let previousHeading = initialHeadingMatch ? Number(initialHeadingMatch[1]) : null;
+  let previousAltitude = initialAltitudeMatch ? Number(initialAltitudeMatch[1]) : null;
+  const steps = [];
+
+  for (const rawStep of plan.steps.slice(0, 3)) {
+    const triggerDistanceNm = Number(rawStep?.triggerDistanceNm);
+    const stepReply = cleanText(rawStep?.reply, MAX_REPLY_CHARS);
+    if (!Number.isFinite(triggerDistanceNm) || triggerDistanceNm < 0.8 || triggerDistanceNm > 40
+        || triggerDistanceNm >= previousDistanceNm - 0.8 || triggerDistanceNm >= currentDistanceNm - 0.8
+        || !stepReply || !validateSimInstructionText(payload, stepReply)) return null;
+
+    const headingMatch = stepReply.match(/\b(?:heading|vector)\s*(?:to\s*)?(\d{1,3})\b/i);
+    if (!headingMatch || Number(headingMatch[1]) > 359) return null;
+    const heading = Number(headingMatch[1]);
+    const altitudeMatch = stepReply.match(/\b(?:climb|descend|maintain|altitude)\s*(?:to|at|of)?\s*(\d{3,5})\s*(?:ft|feet)?\b/i);
+    const altitude = altitudeMatch ? Number(altitudeMatch[1]) : previousAltitude;
+    const headingDelta = previousHeading == null ? 360 : Math.abs(((heading - previousHeading + 540) % 360) - 180);
+    if (previousHeading != null && headingDelta < 4 && altitude === previousAltitude) return null;
+
+    steps.push({ triggerDistanceNm: Number(triggerDistanceNm.toFixed(2)), reply: stepReply });
+    previousDistanceNm = triggerDistanceNm;
+    previousHeading = heading;
+    previousAltitude = altitude;
+  }
+
+  return steps.length >= 2 ? { runway, steps } : null;
+}
+
 function enforceOutput(payload, modelOutput) {
   const service = payload.service;
   const message = payload.pilotMessage;
@@ -851,7 +944,12 @@ function enforceOutput(payload, modelOutput) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
   reply = reply.replace(/^GEOFS SIM ATC:\s*/i, '').trim();
-  return { decision: 'respond', reply };
+  const approachPlan = simulationOnly ? validateApproachPlan(payload, modelOutput, reply) : null;
+  return {
+    decision: 'respond',
+    reply,
+    ...(approachPlan ? { approachPlan } : {})
+  };
 }
 
 export class GeoFSRateLimiter {

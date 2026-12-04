@@ -62,7 +62,7 @@ async function send(service, message, pilotId, onGround) {
   const response = await Worker.fetch(request, env, {});
   const payload = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(payload.workerBuild, '4.29.2');
+  assert.equal(payload.workerBuild, '4.30.0');
   return payload;
 }
 
@@ -104,7 +104,7 @@ async function send(service, message, pilotId, onGround) {
   const response = await Worker.fetch(request, env, {});
   const payload = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(payload.workerBuild, '4.29.2');
+  assert.equal(payload.workerBuild, '4.30.0');
   assert.equal(payload.coordinationAvailable, true);
   assert.equal(coordinatorCalls[2].heartbeat, true);
   assert.equal(coordinatorCalls[2].intent, '');
