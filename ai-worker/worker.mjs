@@ -448,51 +448,57 @@ async function callGemini(payload, env) {
     ? ['decision', 'reply', 'approachPlan']
     : ['decision', 'reply'];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const apiResponse = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': env.GEMINI_API_KEY
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
-      contents,
-      generationConfig: {
-        temperature: 0.30,
-        maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 800 : 180,
-        responseMimeType: 'application/json',
-        responseJsonSchema: {
-          type: 'object',
-          properties: {
-            decision: { type: 'string', enum: ['respond', 'ignore', 'human_required'] },
-            reply: { type: 'string' },
-            approachPlan: {
-              type: 'object',
-              properties: {
-                runway: { type: 'string' },
-                steps: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      triggerDistanceNm: { type: 'number' },
-                      reply: { type: 'string' }
-                    },
-                    required: ['triggerDistanceNm', 'reply'],
-                    additionalProperties: false
+  let apiResponse = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    apiResponse = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.GEMINI_API_KEY
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
+        contents,
+        generationConfig: {
+          temperature: 0.30,
+          maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 800 : 180,
+          responseMimeType: 'application/json',
+          responseJsonSchema: {
+            type: 'object',
+            properties: {
+              decision: { type: 'string', enum: ['respond', 'ignore', 'human_required'] },
+              reply: { type: 'string' },
+              approachPlan: {
+                type: 'object',
+                properties: {
+                  runway: { type: 'string' },
+                  steps: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        triggerDistanceNm: { type: 'number' },
+                        reply: { type: 'string' }
+                      },
+                      required: ['triggerDistanceNm', 'reply'],
+                      additionalProperties: false
+                    }
                   }
-                }
-              },
-              required: ['runway', 'steps'],
-              additionalProperties: false
-            }
-          },
-          required: requiredResponseFields,
-          additionalProperties: false
+                },
+                required: ['runway', 'steps'],
+                additionalProperties: false
+              }
+            },
+            required: requiredResponseFields,
+            additionalProperties: false
+          }
         }
-      }
-    })
-  });
+      })
+    });
+    if (![503, 504].includes(apiResponse.status) || attempt === 1) break;
+    try { await apiResponse.body?.cancel(); } catch {}
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
   if (!apiResponse.ok) {
     const detail = await apiResponse.text().catch(() => '');
     const error = new Error(`Gemini API HTTP ${apiResponse.status}.`);
