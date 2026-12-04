@@ -73,7 +73,7 @@ DIRECTOR
 
 APPROACH
 - Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Then issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
-- When proactiveIntent is traffic_avoidance, the coordinator has already detected converging GeoFS multiplayer tracks. Do not merely report the conflict: use the fresh aircraft and traffic positions, headings, speeds, relative altitudes and the active flight plan to give an immediate, concise simulated heading vector, plus an altitude change only when useful. Keep the aircraft's destination and route in mind so it can rejoin the next suitable flight-plan waypoint after the conflict. If the supplied data do not support a defensible vector, say so plainly instead of guessing. These are game-only conflict advisories, not real-world separation guidance.
+- When proactiveIntent is traffic_avoidance, the coordinator has already detected converging GeoFS multiplayer tracks. Do not merely report the conflict: use the fresh aircraft and traffic positions, headings, speeds, relative altitudes and the active flight plan to give an immediate, concise simulated heading vector, plus an altitude change only when useful. The proposed heading must improve the predicted closest approach compared with maintaining the current heading. Keep the aircraft's destination and route in mind so it can rejoin the next suitable flight-plan waypoint after the conflict. If the supplied data do not support a defensible vector, say so plainly instead of guessing. These are game-only conflict advisories, not real-world separation guidance.
 - Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
 - The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
 - Do not invent traffic, real procedures, waypoints, chart geometry, or real-world separation. These are GeoFS role-play instructions only.
@@ -778,6 +778,46 @@ function validateSimInstructionText(payload, reply) {
   return true;
 }
 
+function projectedGeoFsTrafficDistanceNm(own, other, ownHeading, lookAheadSeconds = 90) {
+  if (![own?.lat, own?.lon, own?.speedKnots, other?.lat, other?.lon, other?.speedKnots, other?.heading, ownHeading]
+    .every(value => value != null && Number.isFinite(Number(value)))) return null;
+  const latitude = (Number(own.lat) + Number(other.lat)) * 0.5 * Math.PI / 180;
+  const rx = (Number(other.lon) - Number(own.lon)) * 60 * Math.cos(latitude);
+  const ry = (Number(other.lat) - Number(own.lat)) * 60;
+  const ownRad = Number(ownHeading) * Math.PI / 180;
+  const otherRad = Number(other.heading) * Math.PI / 180;
+  const vx = (Number(other.speedKnots) * Math.sin(otherRad) - Number(own.speedKnots) * Math.sin(ownRad)) / 3600;
+  const vy = (Number(other.speedKnots) * Math.cos(otherRad) - Number(own.speedKnots) * Math.cos(ownRad)) / 3600;
+  const vv = vx * vx + vy * vy;
+  const seconds = vv > 1e-8
+    ? Math.max(0, Math.min(lookAheadSeconds, -(rx * vx + ry * vy) / vv))
+    : 0;
+  return Math.hypot(rx + vx * seconds, ry + vy * seconds);
+}
+
+function validateGeoFsTrafficAvoidanceHeading(payload, reply) {
+  const match = String(reply || '').match(/\b(?:heading|vector)\s*(?:to\s*)?(\d{1,3})\b/i);
+  if (!match || Number(match[1]) > 359) return false;
+  const conflicts = Array.isArray(payload?.airportCoordination?.conflicts)
+    ? payload.airportCoordination.conflicts.slice(0, 3) : [];
+  const players = Array.isArray(payload?.trafficSnapshot?.players) ? payload.trafficSnapshot.players : [];
+  if (!conflicts.length || !payload?.trafficSnapshot?.available) return false;
+
+  let validated = 0;
+  for (const conflict of conflicts) {
+    const callsign = cleanText(conflict?.callsign || '', 24).toUpperCase();
+    const other = players.find(player => cleanText(player?.callsign || '', 24).toUpperCase() === callsign);
+    if (!other) return false;
+    const currentDistance = projectedGeoFsTrafficDistanceNm(payload.aircraft, other, payload.aircraft?.heading);
+    const proposedDistance = projectedGeoFsTrafficDistanceNm(payload.aircraft, other, Number(match[1]));
+    if (currentDistance == null || proposedDistance == null) return false;
+    // The correction must materially improve the 90-second game-track projection.
+    if (proposedDistance <= currentDistance + 0.05) return false;
+    validated++;
+  }
+  return validated > 0;
+}
+
 function geoFsDistanceNm(a, b) {
   const rad = Math.PI / 180;
   const p1 = Number(a?.lat) * rad;
@@ -926,6 +966,10 @@ function enforceOutput(payload, modelOutput) {
   }
   if (simulationOnly && !validateSimInstructionText(payload, reply)) {
     return { decision: 'respond', reply: 'I cannot confirm that instruction from the current aircraft and airport information. Please clarify the request.' };
+  }
+  if (simulationOnly && payload.proactiveIntent === 'traffic_avoidance'
+      && !validateGeoFsTrafficAvoidanceHeading(payload, reply)) {
+    return { decision: 'respond', reply: 'I cannot confirm a heading correction that improves the current GeoFS traffic projection. Maintain the present simulated route while Approach rechecks the traffic picture.' };
   }
   if (simulationOnly && (payload.proactiveIntent === 'traffic_avoidance'
       || /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message))
