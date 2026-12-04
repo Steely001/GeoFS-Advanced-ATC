@@ -110,6 +110,7 @@
   const AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000;
   const AI_AIRPORT_COORDINATION_TIMEOUT_MS = 7000;
   const AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS = 60000;
+  const AI_TRAFFIC_VECTOR_COOLDOWN_MS = 5 * 60 * 1000;
   const AI_PRIVATE_MESSAGE_TTL_MS = 30000;
   const AI_PRIVATE_RECONNECT_INITIAL_MS = 2000;
   const AI_PRIVATE_RECONNECT_MAX_MS = 15000;
@@ -4121,7 +4122,7 @@
       controller?.activeIndex,
       controller?.waypointIndex
     ];
-    const candidateIndex = candidatesForIndex.find(value => Number.isInteger(Number(value)) && Number(value) >= 0);
+    const candidateIndex = candidatesForIndex.find(value => value != null && value !== '' && Number.isInteger(Number(value)) && Number(value) >= 0);
     const activeIndex = candidateIndex == null ? 0 : Math.min(Math.max(0, waypoints.length - 1), Number(candidateIndex));
     return { available: waypoints.length > 0, activeIndex, waypoints };
   }
@@ -4130,9 +4131,9 @@
     return (plan?.waypoints || []).map(wp => [wp.type, wp.ident, Number(wp.lat).toFixed(4), Number(wp.lon).toFixed(4), wp.alt, wp.spd, wp.heading].join(':')).join('|');
   }
 
-  function deriveFlightPlanDepartureRunway(plan, chart) {
+  function deriveFlightPlanDepartureRunway(plan, chart, waypointType = 'DPT') {
     if (!plan?.available || !Array.isArray(plan.waypoints) || !Array.isArray(chart?.runways)) return '';
-    const departureIndex = plan.waypoints.findIndex(wp => wp.type === 'DPT');
+    const departureIndex = plan.waypoints.findIndex(wp => wp.type === waypointType);
     if (departureIndex < 0) return '';
     const departure = plan.waypoints[departureIndex];
     const explicit = clean(departure.ident || '').match(/(?:RUNWAY|RWY|R)?\s*(0?\d{1,2})\s*([LRC])?$/i);
@@ -4142,8 +4143,12 @@
     }
     let desiredHeading = departure.heading;
     if (desiredHeading == null) {
-      const next = plan.waypoints.slice(departureIndex + 1).find(wp => wp.type !== 'DST');
-      if (next) desiredHeading = initialBearingDegrees(departure, next);
+      const neighbour = waypointType === 'DST'
+        ? [...plan.waypoints.slice(0, departureIndex)].reverse().find(wp => wp.type !== 'DPT')
+        : plan.waypoints.slice(departureIndex + 1).find(wp => wp.type !== 'DST');
+      if (neighbour) desiredHeading = waypointType === 'DST'
+        ? initialBearingDegrees(neighbour, departure)
+        : initialBearingDegrees(departure, neighbour);
     }
     if (desiredHeading == null || !Number.isFinite(Number(desiredHeading))) return '';
     let best = null;
@@ -4500,6 +4505,10 @@
     if (!Number.isFinite(distanceNm) || distanceNm > profile.maxRangeNm
         || (Number.isFinite(Number(aircraft.altitudeFt)) && aircraft.altitudeFt > profile.maxAltitudeFt)) return;
 
+    const flightPlan = getLocalAiFlightPlanData();
+    if (context.service === 'GROUND' && isAiAircraftConfirmedOnAirportGround(aircraft, context)) {
+      startAiDepartureSession(context, aircraft, flightPlan);
+    }
     const endpoint = getAiApiUrl('/v1/telemetry');
     if (!endpoint) return;
     state.aiAirportCoordinationInFlight = true;
@@ -4530,7 +4539,7 @@
         distanceFromAirportNm: Number(distanceNm.toFixed(2)),
         airport: context.airport,
         groundRoute: { routeVerified: false, routeLevel: 'none' },
-        flightPlan: getLocalAiFlightPlanData(),
+        flightPlan: flightPlan,
         proactiveIntent: ''
       };
       const response = await fetch(endpoint, {
@@ -4543,21 +4552,68 @@
           || result?.workerBuild !== '4.31.0' || result?.coordinationAvailable !== true || result?.throttled) return;
 
       const now = Date.now();
+      const conflicts = (Array.isArray(result.conflicts) ? result.conflicts : []).slice(0, 3);
       if (state.aiPanelMode !== 'human') {
-        for (const conflict of (Array.isArray(result.conflicts) ? result.conflicts : []).slice(0, 3)) {
-          const other = clean(conflict.callsign || 'nearby traffic').slice(0, 24);
-          const key = context.icao + ':' + other;
-          const previousAlertAt = Number(state.aiAirportCoordinationLastAlert.get(key) || 0);
-          if (now - previousAlertAt < AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS) continue;
-          state.aiAirportCoordinationLastAlert.set(key, now);
-          const convergence = Number.isFinite(Number(conflict.seconds)) && Number(conflict.seconds) > 0
-            ? ' within about ' + Math.round(conflict.seconds) + ' seconds' : '';
-          const controlPosition = ['TOWER', 'GROUND'].includes(context.service) ? 'Tower' : 'Approach';
-          const message = ('Traffic conflict with ' + other + convergence
-            + '. Coordinate with ' + controlPosition + ' and avoid conflicting game routes.').slice(0, 210);
-          appendAiPilotPanelMessage('AI TRAFFIC', message, frequency, 'assistant');
-          if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
-            enqueueVirtualComSpeech(message, frequency, 'AI TRAFFIC', false, true);
+        if (context.service === 'APPROACH') {
+          if (conflicts.length) {
+            if (state.aiApproachTrafficConflict) state.aiApproachTrafficConflict.clearCount = 0;
+            const lastVectorAt = Number(state.aiTrafficVectorLastIssuedAt.get(context.icao) || 0);
+            if (now - lastVectorAt >= AI_TRAFFIC_VECTOR_COOLDOWN_MS && !state.aiTrafficVectorInFlight) {
+              const runway = state.approachVectorSession?.runway
+                || deriveFlightPlanDepartureRunway(flightPlan, context.chart, 'DST');
+              state.aiApproachTrafficConflict = { active: true, runway: runway, clearCount: 0 };
+              if (state.approachVectorSession) stopApproachVectorSession();
+              const other = clean(conflicts[0].callsign || 'converging traffic').slice(0, 24);
+              const convergence = Number.isFinite(Number(conflicts[0].seconds)) && Number(conflicts[0].seconds) > 0
+                ? ' within about ' + Math.round(conflicts[0].seconds) + ' seconds' : '';
+              const vectorResult = await sendProactiveAiPanelRequest(
+                'traffic_avoidance',
+                'Approach, provide an immediate GeoFS heading vector to avoid converging traffic ' + other + convergence
+                  + '. Preserve my active flight plan and destination; give a clear heading instruction.',
+                { flightPlan: flightPlan }
+              );
+              state.aiTrafficVectorLastIssuedAt.set(context.icao, now);
+              if (!vectorResult.ok) {
+                const message = ('Approach traffic conflict with ' + other + convergence
+                  + '. A new avoidance heading could not be confirmed from current game tracks; maintain the present flight-plan leg while Approach rechecks.').slice(0, 210);
+                appendAiPilotPanelMessage('AI TRAFFIC', message, frequency, 'assistant');
+                if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
+                  enqueueVirtualComSpeech(message, frequency, 'AI TRAFFIC', false, true);
+                }
+              }
+            }
+          } else if (state.aiApproachTrafficConflict?.active) {
+            state.aiApproachTrafficConflict.clearCount = Number(state.aiApproachTrafficConflict.clearCount || 0) + 1;
+            const runway = state.aiApproachTrafficConflict.runway
+              || deriveFlightPlanDepartureRunway(flightPlan, context.chart, 'DST');
+            if (state.aiApproachTrafficConflict.clearCount >= 2 && runway && !state.aiTrafficVectorInFlight) {
+              const resumeResult = await sendProactiveAiPanelRequest(
+                'approach_resume',
+                'Approach, the previous converging-traffic alert is absent in consecutive GeoFS updates. Resume vectors to runway '
+                  + runway + ' and rejoin my active flight plan.',
+                { flightPlan: flightPlan }
+              );
+              if (resumeResult.ok) state.aiApproachTrafficConflict = null;
+            } else if (state.aiApproachTrafficConflict.clearCount >= 2 && !runway) {
+              state.aiApproachTrafficConflict = null;
+            }
+          }
+        } else {
+          for (const conflict of conflicts) {
+            const other = clean(conflict.callsign || 'nearby traffic').slice(0, 24);
+            const key = context.icao + ':' + context.service + ':' + other;
+            const previousAlertAt = Number(state.aiAirportCoordinationLastAlert.get(key) || 0);
+            if (now - previousAlertAt < AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS) continue;
+            state.aiAirportCoordinationLastAlert.set(key, now);
+            const convergence = Number.isFinite(Number(conflict.seconds)) && Number(conflict.seconds) > 0
+              ? ' within about ' + Math.round(conflict.seconds) + ' seconds' : '';
+            const controlPosition = ['TOWER', 'GROUND'].includes(context.service) ? 'Tower' : 'Approach';
+            const message = ('Traffic conflict with ' + other + convergence
+              + '. Coordinate with ' + controlPosition + ' and avoid conflicting game routes.').slice(0, 210);
+            appendAiPilotPanelMessage('AI TRAFFIC', message, frequency, 'assistant');
+            if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
+              enqueueVirtualComSpeech(message, frequency, 'AI TRAFFIC', false, true);
+            }
           }
         }
       }
@@ -5063,6 +5119,7 @@
         || Date.now() - state.aiPilotAirportContextAt > 20000) {
         if (frequency && !state.aiPilotAirportContextPromise) void refreshAiPilotStationContext(false);
       } else refreshAiPilotHumanPresence();
+      if (state.aiDepartureSession) void advanceAiDepartureSession();
     }, 1200);
   }
 
