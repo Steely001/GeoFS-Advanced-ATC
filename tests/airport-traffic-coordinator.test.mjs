@@ -32,7 +32,7 @@ function base(pilotId, callsign, intent, runway = '09L') {
       speedKnots: 0, heading: 90, onGround: true
     },
     trafficSnapshot: { available: false, observedAt: Date.now(), players: [] },
-    airport: { runways: ['09L'], runwayGeometry: [{
+    airport: { runways: ['09L', '27R'], runwayGeometry: [{
       widthM: 45,
       ends: [{ id: '09L', lat: 47.45, lon: -122.31 }, { id: '27R', lat: 47.45, lon: -122.29 }]
     }] }
@@ -184,6 +184,22 @@ function base(pilotId, callsign, intent, runway = '09L') {
 
   const tooSoon = await call(coordinator, heartbeat);
   assert.equal(tooSoon.throttled, true);
+}
+
+// Reciprocal runway directions share the same sequence and operation lock.
+{
+  const coordinator = createCoordinator();
+  const first = await call(coordinator, base('pilot-west', 'WEST01', 'takeoff', '09L'));
+  assert.equal(first.operationAllowed, true);
+  assert.equal(first.activeOperation.callsign, 'WEST01');
+
+  const oppositeDirection = await call(coordinator, base('pilot-east', 'EAST01', 'takeoff', '27R'));
+  assert.equal(oppositeDirection.operationAllowed, false);
+  assert.equal(oppositeDirection.blockReason, 'sequence_queue');
+  assert.equal(oppositeDirection.queuePosition, 2);
+  assert.equal(oppositeDirection.activeOperation.callsign, 'WEST01');
+  assert.equal(oppositeDirection.queue[0].runway, '09L');
+  assert.equal(oppositeDirection.queue[1].runway, '27R');
 }
 
 console.log('PASS: airport FIFO sequencing, shared runway slot, phase-change release, runway occupancy, game conflict alerts and stale snapshot handling.');
