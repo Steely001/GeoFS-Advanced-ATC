@@ -649,7 +649,8 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /120\.100 MHz is not listed/i);
+  assert.match(json.reply, /contact TOWER on 119\.900 MHz/i);
+  assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '119.900' });
 }
 
 // Traffic visibility is a game-only advisory, not a claim of real separation.
