@@ -28,6 +28,16 @@ function distanceNm(a, b) {
   return Math.hypot(east, north);
 }
 
+function getRunwayGroup(geometry, runwayIdent) {
+  const runway = validRunway(runwayIdent);
+  if (!runway) return '';
+  const record = (geometry || []).find(item => Array.isArray(item?.ends)
+    && item.ends.some(end => validRunway(end?.id) === runway));
+  if (!record) return runway;
+  const ends = record.ends.map(end => validRunway(end?.id)).filter(Boolean).sort();
+  return ends.length === 2 ? ends.join('/') : runway;
+}
+
 function runwayProjection(track, runway) {
   const ends = runway?.ends;
   if (!Array.isArray(ends) || ends.length !== 2 || !ends.every(end => finite(end.lat) && finite(end.lon))) return null;
@@ -151,6 +161,7 @@ export class GeoFSAirportTrafficCoordinator {
     }
     const geometry = Array.isArray(input.airport?.runwayGeometry)
       ? input.airport.runwayGeometry.slice(0, 40) : [];
+    const runwayGroup = getRunwayGroup(geometry, runway);
 
     const result = await this.ctx.storage.transaction(async txn => {
       const state = cleanState(await txn.get('airport-traffic-state'));
@@ -174,7 +185,7 @@ export class GeoFSAirportTrafficCoordinator {
         }
         for (const [key, queued] of Object.entries(state.requests)) {
           if (queued.pilotId !== pilotId) continue;
-          const activeForPilot = state.active[queued.runway]?.pilotId === pilotId;
+          const activeForPilot = state.active[queued.runwayGroup || queued.runway]?.pilotId === pilotId;
           const completedDeparture = queued.kind === 'departure' && ownTrack?.onGround === false && !activeForPilot;
           const completedArrival = queued.kind === 'arrival' && ownTrack?.onGround === true && !activeForPilot;
           if (completedDeparture || completedArrival) delete state.requests[key];
@@ -195,8 +206,9 @@ export class GeoFSAirportTrafficCoordinator {
           track = Object.values(state.tracks).find(item =>
             item.callsign === active.callsign && Number(item.updatedAt) > Number(active.grantedAt));
         }
+        const activeRunwayIdent = validRunway(active.runway);
         const runwayRecord = geometry.find(item => Array.isArray(item?.ends)
-          && item.ends.some(end => validRunway(end?.id) === validRunway(activeRunway)));
+          && item.ends.some(end => validRunway(end?.id) === activeRunwayIdent));
         const projection = track && runwayRecord ? runwayProjection(track, runwayRecord) : null;
         const halfWidthNm = runwayRecord && finite(runwayRecord.widthM) ? Number(runwayRecord.widthM) / 3704 : 0.025;
         const onActiveRunway = !!projection && projection.t >= -0.015 && projection.t <= 1.015
@@ -230,24 +242,24 @@ export class GeoFSAirportTrafficCoordinator {
           blockReason = 'arrival_requires_airborne_state';
         } else {
           queueKind = ['landing', 'arrival_sequence'].includes(intent) ? 'arrival' : 'departure';
-          requestKey = pilotId + ':' + runway;
+          requestKey = pilotId + ':' + runwayGroup;
           // A pilot can wait for only one runway sequence at a time.
           for (const [key, item] of Object.entries(state.requests)) {
             if (item.pilotId === pilotId && key !== requestKey) delete state.requests[key];
           }
           const existing = state.requests[requestKey];
-          const runwayQueueSize = Object.values(state.requests).filter(item => item.runway === runway).length;
+          const runwayQueueSize = Object.values(state.requests).filter(item => item.runwayGroup === runwayGroup).length;
           if (!existing && runwayQueueSize >= MAX_QUEUE_PER_RUNWAY) {
             blockReason = 'sequence_full';
           } else {
             state.requests[requestKey] = {
-              pilotId, callsign, runway, kind: queueKind,
+              pilotId, callsign, runway, runwayGroup, kind: queueKind,
               requestedAt: existing?.requestedAt || now,
               lastSeenAt: now
             };
           }
           const queue = Object.entries(state.requests)
-            .filter(([, item]) => item.runway === runway)
+            .filter(([, item]) => item.runwayGroup === runwayGroup)
             .sort((a, b) => Number(a[1].requestedAt) - Number(b[1].requestedAt));
           queueLength = queue.length;
           queuePosition = queue.findIndex(([key]) => key === requestKey) + 1;
@@ -288,7 +300,7 @@ export class GeoFSAirportTrafficCoordinator {
         blockReason = 'traffic_conflict';
       }
 
-      const active = runway ? state.active[runway] : null;
+      const active = runwayGroup ? state.active[runwayGroup] : null;
       if (['takeoff', 'line_up', 'landing'].includes(intent) && service === 'TOWER') {
         if (!['takeoff', 'line_up', 'landing'].includes(intent)) {
           operationAllowed = false;
@@ -306,19 +318,19 @@ export class GeoFSAirportTrafficCoordinator {
         } else {
           operationAllowed = true;
           if (!active) {
-            state.active[runway] = {
-              pilotId, callsign, kind: queueKind || (intent === 'landing' ? 'arrival' : 'departure'),
+            state.active[runwayGroup] = {
+              pilotId, callsign, runway, runwayGroup, kind: queueKind || (intent === 'landing' ? 'arrival' : 'departure'),
               requestKey, grantedAt: now, expiresAt: now + OPERATION_LOCK_TTL_MS
             };
           } else {
             active.expiresAt = now + OPERATION_LOCK_TTL_MS;
-            state.active[runway] = active;
+            state.active[runwayGroup] = active;
           }
         }
       }
 
-      const queue = runway ? Object.values(state.requests)
-        .filter(item => item.runway === runway)
+      const queue = runwayGroup ? Object.values(state.requests)
+        .filter(item => item.runwayGroup === runwayGroup)
         .sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt))
         .slice(0, MAX_QUEUE_PER_RUNWAY)
         .map((item, index) => ({
@@ -326,24 +338,27 @@ export class GeoFSAirportTrafficCoordinator {
         })) : [];
       const groupedSequences = new Map();
       for (const item of Object.values(state.requests)) {
-        if (!groupedSequences.has(item.runway)) groupedSequences.set(item.runway, []);
-        groupedSequences.get(item.runway).push(item);
+        const groupKey = item.runwayGroup || item.runway;
+        if (!groupedSequences.has(groupKey)) groupedSequences.set(groupKey, []);
+        groupedSequences.get(groupKey).push(item);
       }
-      const sequences = [...groupedSequences.entries()].map(([sequenceRunway, items]) => {
+      const sequences = [...groupedSequences.entries()].map(([groupKey, items]) => {
         items.sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt));
         return {
-          runway: sequenceRunway,
+          runway: items[0].runway,
+          runwayGroup: groupKey,
+          directions: [...new Set(items.map(item => item.runway))],
           departure: items.filter(item => item.kind === 'departure').length,
           arrival: items.filter(item => item.kind === 'arrival').length,
-          next: items.slice(0, 3).map(item => ({ callsign: item.callsign, kind: item.kind }))
+          next: items.slice(0, 3).map(item => ({ callsign: item.callsign, kind: item.kind, runway: item.runway }))
         };
       }).slice(0, 8);
       const ownQueues = [];
-      for (const [sequenceRunway, items] of groupedSequences.entries()) {
+      for (const [groupKey, items] of groupedSequences.entries()) {
         items.sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt));
         const position = items.findIndex(item => item.pilotId === pilotId);
         if (position >= 0) ownQueues.push({
-          runway: sequenceRunway, kind: items[position].kind,
+          runway: items[position].runway, runwayGroup: groupKey, kind: items[position].kind,
           position: position + 1, total: items.length
         });
       }
