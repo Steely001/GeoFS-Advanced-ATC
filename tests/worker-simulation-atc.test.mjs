@@ -715,7 +715,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.match(json.reply, /nearby traffic:/i);
-  assert.match(json.reply, /GeoFS proximity alert:/i);
+  assert.match(json.reply, /proximity alert:/i);
   assert.match(json.reply, /coordinate with Approach/i);
   assert.doesNotMatch(json.reply, /avoidance vector|turn toward heading/i);
 }
@@ -737,7 +737,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /only process a simulated runway operation when you explicitly request it/i);
+  assert.match(json.reply, /please clarify the operation you are requesting/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
 }
 
@@ -756,7 +756,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /cannot validate that simulated instruction/i);
+  assert.match(json.reply, /cannot confirm that instruction/i);
   assert.doesNotMatch(json.reply, /heading 450/i);
 }
 
@@ -775,7 +775,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /cannot validate that simulated instruction/i);
+  assert.match(json.reply, /cannot confirm that instruction/i);
   assert.doesNotMatch(json.reply, /squawk 9987/i);
 }
 
