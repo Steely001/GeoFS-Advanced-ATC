@@ -298,7 +298,7 @@ The implementation uses the browser's [SpeechSynthesis `getVoices()` API](https:
 
 ## Human ATC presence and position takeover
 
-Version 4.23 introduced human controller presence and per-position takeover. Version 4.24 builds on that lease system with a companion AI dispatcher for unstaffed Ground and Tower services.
+Version 4.23 introduced human controller presence and per-position takeover. Version 4.29.0 adds a shared Cloudflare airport coordinator for multi-service AI role-play, traffic conflict alerts and runway departure/arrival queues.
 
 ### Controller workflow
 
