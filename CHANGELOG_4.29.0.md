@@ -4,7 +4,7 @@
 
 - Added GeoFSAirportTrafficCoordinator, a SQLite-backed Durable Object instantiated per airport ICAO.
 - Added the AIRPORT_TRAFFIC_COORDINATOR binding and v3 SQLite migration in ai-worker/wrangler.toml.
-- Added shared per-runway FIFO queue entries for departures and arrivals, with per-pilot queue status and bounded queue size.
+- Added shared FIFO queue entries for departures and arrivals per physical runway, grouping reciprocal directions into the same queue and operation lock, with per-pilot queue status and bounded queue size.
 - Added runway-operation locks shared by Tower requests. Departure locks release on a fresh airborne phase change; arrival locks remain until the aircraft is confirmed on the ground and outside the runway segment.
 - Added freshness checks for runway occupancy and predicted traffic conflicts. Old multiplayer tracks are not treated as current evidence.
 - Added queue lease refresh through pilot heartbeats, and expiry for abandoned requests and stale operation locks.
