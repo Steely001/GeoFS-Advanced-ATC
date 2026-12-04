@@ -13,7 +13,7 @@
   'use strict';
 
   if (window.top !== window.self) return;
-  if (window.__GEOFS_ATC_DESK_V4310__) {
+  if (window.__GEOFS_ATC_DESK_V4300__ || window.__GEOFS_ATC_DESK_V4310__) {
     console.error('[GeoFS ATC Desk 4.31.0] An older or duplicate GeoFS ATC Desk version is still active. Disable older copies in Tampermonkey and fully reload GeoFS.');
     return;
   }
@@ -2389,6 +2389,7 @@
         routeVerified: true, routeLevel: 'complete', runway: runwayBase,
         holdingPoint: clean(best.hold.label || best.hold.detail || `Runway ${runwayBase} hold point`).slice(0, 48),
         destinationLabel: clean(best.hold.label || best.hold.detail || '').slice(0, 64),
+        destinationPoint: { lat: Number(best.hold.lat), lon: Number(best.hold.lon) },
         taxiways: best.path.taxiways, distanceNm: best.path.distanceNm,
         originType, requestedStand: requestedStand.requested || '', reasonCode: ''
       };
@@ -2450,6 +2451,7 @@
       runway: runwayBase,
       holdingPoint: '',
       destinationLabel: destinationLabel.slice(0, 64),
+      destinationPoint: { lat: Number(best.node.lat), lon: Number(best.node.lon) },
       taxiways: best.path.taxiways,
       distanceNm: best.path.distanceNm,
       destinationDistanceFromRunwayNm: Number(best.distanceFromRunwayNm.toFixed(3)),
@@ -4079,6 +4081,86 @@
     } finally {
       state.approachVectorBusy = false;
     }
+  }
+
+  function getLocalAiFlightPlanData(activeIndexOverride = null) {
+    const candidates = [
+      window.geofs?.flightPlan,
+      window.geofs?.api?.flightPlan,
+      window.geofs?.nav?.flightPlan
+    ].filter(value => value && typeof value === 'object');
+    let controller = null, rawWaypoints = null;
+    for (const candidate of candidates) {
+      if (Array.isArray(candidate)) { controller = candidate; rawWaypoints = candidate; break; }
+      for (const key of ['flightPlan', 'route', 'waypoints', '_flightPlan']) {
+        if (Array.isArray(candidate[key])) { controller = candidate; rawWaypoints = candidate[key]; break; }
+      }
+      if (rawWaypoints) break;
+    }
+    if (!Array.isArray(rawWaypoints)) return { available: false, activeIndex: 0, waypoints: [] };
+    const waypoints = rawWaypoints.slice(0, 40).map(wp => {
+      if (!wp || typeof wp !== 'object') return null;
+      const lat = Number(wp.lat), lon = Number(wp.lon);
+      if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
+      const altitude = wp.alt == null ? '' : (typeof wp.alt === 'number' && Number.isFinite(wp.alt) ? Math.max(0, Math.min(80000, wp.alt)) : clean(wp.alt).slice(0, 12));
+      const speed = wp.spd == null ? '' : (typeof wp.spd === 'number' && Number.isFinite(wp.spd) ? Math.max(0, Math.min(1500, wp.spd)) : clean(wp.spd).slice(0, 12));
+      const heading = wp.heading != null && Number.isFinite(Number(wp.heading)) ? ((Number(wp.heading) % 360) + 360) % 360 : null;
+      return {
+        ident: clean(wp.ident || '').slice(0, 24),
+        type: clean(wp.type || '').toUpperCase().slice(0, 12),
+        lat, lon, alt: altitude, spd: speed, heading
+      };
+    }).filter(Boolean);
+    const candidatesForIndex = [
+      activeIndexOverride,
+      controller?.activeWaypointIndex,
+      controller?.currentWaypointIndex,
+      controller?.currentIndex,
+      controller?.activeIndex,
+      controller?.waypointIndex
+    ];
+    const candidateIndex = candidatesForIndex.find(value => Number.isInteger(Number(value)) && Number(value) >= 0);
+    const activeIndex = candidateIndex == null ? 0 : Math.min(Math.max(0, waypoints.length - 1), Number(candidateIndex));
+    return { available: waypoints.length > 0, activeIndex, waypoints };
+  }
+
+  function flightPlanSignature(plan) {
+    return (plan?.waypoints || []).map(wp => [wp.type, wp.ident, Number(wp.lat).toFixed(4), Number(wp.lon).toFixed(4), wp.alt, wp.spd].join(':')).join('|');
+  }
+
+  function deriveFlightPlanDepartureRunway(plan, chart) {
+    if (!plan?.available || !Array.isArray(plan.waypoints) || !Array.isArray(chart?.runways)) return '';
+    const departureIndex = plan.waypoints.findIndex(wp => wp.type === 'DPT');
+    if (departureIndex < 0) return '';
+    const departure = plan.waypoints[departureIndex];
+    const explicit = clean(departure.ident || '').match(/(?:RUNWAY|RWY|R)?\s*(0?\d{1,2})\s*([LRC])?$/i);
+    if (explicit) {
+      const ident = String(Number(explicit[1])).padStart(2, '0') + String(explicit[2] || '').toUpperCase();
+      if (chart.runways.some(runway => (runway?.ends || []).some(end => clean(end?.id).toUpperCase() === ident))) return ident;
+    }
+    let desiredHeading = departure.heading;
+    if (desiredHeading == null) {
+      const next = plan.waypoints.slice(departureIndex + 1).find(wp => wp.type !== 'DST');
+      if (next) desiredHeading = initialBearingDegrees(departure, next);
+    }
+    if (desiredHeading == null || !Number.isFinite(Number(desiredHeading))) return '';
+    let best = null;
+    for (const runway of chart.runways) {
+      const ends = Array.isArray(runway?.ends) ? runway.ends.slice(0, 2) : [];
+      if (ends.length !== 2) continue;
+      for (let i = 0; i < 2; i++) {
+        const end = ends[i], opposite = ends[1 - i];
+        const ident = clean(end?.id || '').toUpperCase();
+        const bearing = initialBearingDegrees(end, opposite);
+        if (!ident || bearing == null) continue;
+        const delta = Math.abs(((Number(desiredHeading) - bearing + 540) % 360) - 180);
+        const positionDistance = validAirportPoint(departure)
+          ? haversineNm(departure.lat, departure.lon, Number(end.lat), Number(end.lon)) : Infinity;
+        const score = delta + Math.min(positionDistance, 5) * 2;
+        if (!best || score < best.score) best = { ident, delta, positionDistance, score };
+      }
+    }
+    return best && (best.delta <= 18 || best.positionDistance <= 0.25) ? best.ident : '';
   }
 
   function getLocalAiAircraftData() {
