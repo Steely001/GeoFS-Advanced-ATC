@@ -42,11 +42,11 @@ A vector is not generated when current multiplayer data cannot confirm a useful 
 
 ## 4. Continuous Ground-to-Departure session
 
-For the automatic sequence, load an active GeoFS flight plan whose first airport waypoint is the departure airport (DPT), use an airport with a valid chart/taxi network, and tune COM1 to Ground while the aircraft is confirmed on the ground.
+For the automatic sequence, use an airport with a valid chart/taxi network and tune COM1 to Ground while the aircraft is confirmed on the ground. An active GeoFS flight plan with a DPT waypoint is preferred. If no plan is loaded, the client can use a clear METAR wind direction and charted runway geometry to select the runway; when the available information cannot support a clear choice, it asks you to confirm the intended runway.
 
 1. Ground: once the charted runway and route are resolved, the client privately sends the taxi route. A complete route ends at a charted holding point. If only a partial route is verifiable, the client tells the pilot to stop at the mapped endpoint; it will not infer a holding point or runway entry.
 2. Tower: after the aircraft reaches a charted holding point, the client switches COM1 to the published Tower frequency and joins the airport departure queue. Tower reports sequence position and holds the aircraft short. The client never issues takeoff clearance automatically; explicitly request the simulated clearance when ready.
-3. Departure: once GeoFS telemetry confirms the aircraft is airborne and climbing away, COM1 switches to the published Departure frequency where available. The AI uses the flight plan to provide heading and altitude/speed targets for the next waypoint. It advances the plan leg as waypoints are reached.
+3. Departure: once GeoFS telemetry confirms the aircraft is airborne and climbing away, COM1 switches to the published Departure frequency where available. When a flight plan is loaded, the AI uses it to provide heading and altitude/speed targets for the next waypoint and advances the leg as waypoints are reached. Without a flight plan, it does not invent a destination; it requests the destination/route needed for further route-specific guidance.
 4. Control: once the departure phase completes (software threshold: 20 NM from the airport and 3,000 ft above airport elevation, or 10,000 ft above airport elevation), the client hands off to the published Control frequency when available.
 
 Human controller presence takes priority. A controller taking over the current position stops the automatic AI session. A change to the flight plan during Ground taxi stops the current session so the taxi route can be recalculated from the new route. A manual COM1 change to an unrelated service also ends the session.
