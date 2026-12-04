@@ -295,6 +295,8 @@
     approachVectorTimer: null,
     approachVectorBusy: false,
     aiTrafficVectorInFlight: false,
+    aiTrafficVectorLastIssuedAt: new Map(),
+    aiApproachTrafficConflict: null,
     aiDepartureSession: null,
     aiDepartureProactiveInFlight: false,
     aiLastResponseAt: 0,
@@ -4125,7 +4127,7 @@
   }
 
   function flightPlanSignature(plan) {
-    return (plan?.waypoints || []).map(wp => [wp.type, wp.ident, Number(wp.lat).toFixed(4), Number(wp.lon).toFixed(4), wp.alt, wp.spd].join(':')).join('|');
+    return (plan?.waypoints || []).map(wp => [wp.type, wp.ident, Number(wp.lat).toFixed(4), Number(wp.lon).toFixed(4), wp.alt, wp.spd, wp.heading].join(':')).join('|');
   }
 
   function deriveFlightPlanDepartureRunway(plan, chart) {
@@ -4608,6 +4610,7 @@
 
   async function sendProactiveAiPanelRequest(proactiveIntent, pilotMessage, options = {}) {
     const isTraffic = proactiveIntent === 'traffic_avoidance';
+    const isApproachResume = proactiveIntent === 'approach_resume';
     if (isTraffic ? state.aiTrafficVectorInFlight : state.aiDepartureProactiveInFlight) return { ok: false, reason: 'busy' };
     if (isTraffic) state.aiTrafficVectorInFlight = true;
     else state.aiDepartureProactiveInFlight = true;
@@ -4620,7 +4623,7 @@
       }
       if (!stationContext || stationContext.frequency !== frequency || PAGE_MODE !== 'sim') return { ok: false, reason: 'station_unavailable' };
       const service = stationContext.service;
-      if ((isTraffic && service !== 'APPROACH')
+      if (((isTraffic || isApproachResume) && service !== 'APPROACH')
           || (proactiveIntent === 'departure_tower' && service !== 'TOWER')
           || (proactiveIntent === 'departure_initial' && service !== 'DEPARTURE')
           || (proactiveIntent === 'departure_waypoint' && !['DEPARTURE', 'CONTROL'].includes(service))
@@ -4717,6 +4720,14 @@
         stationContext.icao, service, 'AI', true
       );
       if (!delivery.ok) return { ok: false, reason: delivery.error || 'private_delivery_failed' };
+      if (isApproachResume) {
+        const distanceNm = validAirportPoint(stationContext.airportLocation)
+          ? haversineNm(aircraft.lat, aircraft.lon, Number(stationContext.airportLocation.lat), Number(stationContext.airportLocation.lon))
+          : Number(stationContext.distanceNm);
+        if (!startApproachVectorSession(result.approachPlan, stationContext, aircraft, recipientId, distanceNm, result.reply)) {
+          return { ok: false, reason: 'approach_resume_plan_invalid' };
+        }
+      }
       state.aiPanelMode = 'ai';
       setAiPilotPanelStatus(
         isTraffic ? 'Approach issued a proactive traffic-avoidance vector.'
@@ -4741,7 +4752,7 @@
   }
 
   async function sendDepartureGroundInstruction(session) {
-    if (!session || session.phase === 'partial-stop') return false;
+    if (!session) return false;
     const context = state.aiPilotAirportContext;
     const recipientId = getLocalAiRecipientIds()[0] || '';
     const aircraft = getLocalAiAircraftData();
@@ -4801,7 +4812,7 @@
       pilotId: getLocalAiRecipientIds()[0] || '',
       frequency: normalizeComFrequency(stationContext.frequency),
       service: 'GROUND',
-      phase: groundRoute.routeLevel === 'complete' ? 'taxi' : 'partial-stop',
+      phase: 'taxi',
       runway: runway,
       groundRoute: groundRoute,
       destinationPoint: groundRoute.destinationPoint,
