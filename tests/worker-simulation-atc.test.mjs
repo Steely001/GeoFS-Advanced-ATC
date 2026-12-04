@@ -59,7 +59,7 @@ const supported = [
   const health = await response.json();
   assert.equal(response.status, 200);
   assert.equal(health.ok, true);
-  assert.equal(health.workerBuild, '4.29.2');
+  assert.equal(health.workerBuild, '4.30.0');
   assert.equal(health.privatePanelChannel, true);
   assert.equal(health.privateVoiceChannel, false);
   assert.deepEqual(new Set(health.supportedServices), new Set(supported));
@@ -437,7 +437,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.29.2');
+  assert.equal(json.workerBuild, '4.30.0');
   assert.match(json.reply, /cleared to land/i);
   assert.doesNotMatch(json.reply, /permissive|gameplay mode|snapshot|geometry|unavailable|missing|stale/i);
 }
@@ -462,7 +462,7 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.equal(json.workerBuild, '4.29.2');
+  assert.equal(json.workerBuild, '4.30.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.500' });
   assert.match(json.reply, /contact TOWER on 118\.500 MHz/i);
 }
@@ -486,7 +486,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.2');
+  assert.equal(json.workerBuild, '4.30.0');
   assert.deepEqual(json.handoff, { service: 'GROUND', frequency: '121.900' });
   assert.match(json.reply, /contact GROUND on 121\.900 MHz/i);
 }
@@ -527,7 +527,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.2');
+  assert.equal(json.workerBuild, '4.30.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
 }
@@ -593,6 +593,86 @@ for (const [index, pilotMessage] of [
   assert.equal(lastGeminiPayload.contents.at(-1).parts[0].text.includes('trafficSnapshot'), true);
 }
 
+// A chart-backed Approach vector request returns a validated sequence for automatic later delivery.
+{
+  nextModelDecision = {
+    decision: 'respond',
+    reply: 'N123AB, turn heading 090 and maintain 3000 ft.',
+    approachPlan: {
+      runway: '16L',
+      steps: [
+        { triggerDistanceNm: 3.8, reply: 'N123AB, turn heading 075 and maintain 3000 ft.' },
+        { triggerDistanceNm: 1.8, reply: 'N123AB, turn heading 060 and descend to 2000 ft.' }
+      ]
+    }
+  };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'sim-approach-auto-vector-plan', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'APPROACH', frequency: '119.200', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Approach, assign a vector and altitude for runway 16L.', conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 180 },
+    distanceFromAirportNm: 8,
+    airport: {
+      icao: 'KSEA', name: 'Seattle Tacoma', runways: ['16L'], taxiways: [], gates: [], holdingPoints: [], metar: '',
+      runwayGeometry: [{
+        widthM: 45,
+        ends: [
+          { id: '16L', lat: 47.36, lon: -122.3 },
+          { id: '34R', lat: 47.40, lon: -122.32 }
+        ]
+      }]
+    },
+    trafficSnapshot: { available: true, observedAt: Date.now(), source: 'GeoFS multiplayer user cache', radiusNm: 20, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.match(json.reply, /heading 090/i);
+  assert.deepEqual(json.approachPlan, nextModelDecision.approachPlan);
+  assert.equal(lastGeminiPayload.generationConfig.responseJsonSchema.properties.approachPlan.type, 'object');
+  assert.match(lastGeminiPayload.systemInstruction.parts[0].text, /two or three future vector updates/i);
+}
+
+// An invalid chart runway cannot produce a future automatic-vector plan.
+{
+  nextModelDecision = {
+    decision: 'respond',
+    reply: 'N123AB, turn heading 090 and maintain 3000 ft.',
+    approachPlan: {
+      runway: '99X',
+      steps: [
+        { triggerDistanceNm: 3.8, reply: 'N123AB, turn heading 075 and maintain 3000 ft.' },
+        { triggerDistanceNm: 1.8, reply: 'N123AB, turn heading 060 and descend to 2000 ft.' }
+      ]
+    }
+  };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'sim-approach-invalid-plan-runway', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'APPROACH', frequency: '119.200', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Approach, assign a vector and altitude for runway 16L.', conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 180 },
+    distanceFromAirportNm: 8,
+    airport: {
+      icao: 'KSEA', name: 'Seattle Tacoma', runways: ['16L'], taxiways: [], gates: [], holdingPoints: [], metar: '',
+      runwayGeometry: [{
+        widthM: 45,
+        ends: [
+          { id: '16L', lat: 47.36, lon: -122.3 },
+          { id: '34R', lat: 47.40, lon: -122.32 }
+        ]
+      }]
+    },
+    trafficSnapshot: { available: false, players: [] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.equal(json.approachPlan, undefined);
+  assert.match(json.reply, /heading 090/i);
+}
+
 
 // A stale multiplayer snapshot permits the game action without exposing internal data diagnostics.
 {
@@ -630,7 +710,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.equal(json.workerBuild, '4.29.2');
+  assert.equal(json.workerBuild, '4.30.0');
   assert.deepEqual(json.handoff, { service: 'TOWER', frequency: '118.700' });
   assert.match(json.reply, /contact TOWER on 118\.700 MHz/i);
   assert.doesNotMatch(json.reply, /cleared for takeoff/i);
