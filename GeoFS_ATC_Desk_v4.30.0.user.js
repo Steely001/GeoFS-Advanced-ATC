@@ -4541,7 +4541,6 @@
     if (!state.aiWorkerReady) { setAiPilotPanelStatus('AI Worker is not ready yet. Check the private service connection.', 'error'); return; }
     if (state.aiPanelPending) return;
 
-    if (state.approachVectorSession) stopApproachVectorSession();
     state.aiPanelPending = true;
     const requestId = `panel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     state.aiPanelActiveRequestId = requestId;
@@ -4646,6 +4645,7 @@
       }
 
       const groundRoute = service === 'GROUND' ? findAirportGroundRoute(chart, liveAircraft, text) : null;
+      if (state.approachVectorSession) stopApproachVectorSession();
       const conversation = state.aiPanelMessages
         .filter(entry => entry.frequency === frequency && ['pilot', 'assistant'].includes(entry.kind))
         .slice(-9, -1)
@@ -4733,20 +4733,16 @@
         const approachStarted = startApproachVectorSession(
           result.approachPlan, stationContext, liveAircraft, recipientId, distanceNm, normalizedResult.reply
         );
-        if (!approachStarted) {
-          stopApproachVectorSession();
-          setAiPilotPanelStatus(
-            'Approach response delivered · automatic updates unavailable for this request; runway chart data or a valid vector plan is required.',
-            'warn'
-          );
-        }
+        if (!approachStarted) stopApproachVectorSession();
       }
       appendAiPilotPanelMessage(`AI ${service}`, message, frequency, 'assistant');
       setAiPilotPanelStatus(normalizedResult.decision === 'human_required'
         ? `AI ${service} has handed this request to a human-controller workflow · ${icao}.`
         : (state.approachVectorSession
           ? `Approach vectoring active · runway ${state.approachVectorSession.runway} · automatic updates armed.`
-          : `AI ${service} · private conversation active · ${icao}`), normalizedResult.decision === 'human_required' ? 'wait' : 'ok');
+          : (service === 'APPROACH' && normalizedResult.decision === 'respond' && isSimVectorRequestForClient(text)
+            ? 'Approach response delivered · no automatic follow-on plan was available from the loaded runway chart.'
+            : `AI ${service} · private conversation active · ${icao}`)), normalizedResult.decision === 'human_required' ? 'wait' : 'ok');
       if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
         enqueueVirtualComSpeech(message, frequency, `AI ${service}`, false, true);
       }
@@ -7879,7 +7875,7 @@
       await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
     }
     buildUi();
-    addSystemMessage('ATC Desk 4.28.2 started. AI panel and human-controller priority are ready.');
+    addSystemMessage('ATC Desk 4.30.0 started. AI panel and human-controller priority are ready.');
     const env = await waitForApi();
     if (!env) return;
     state.geofs = env.g;
