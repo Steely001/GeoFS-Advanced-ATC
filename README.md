@@ -4,12 +4,12 @@
 
 GeoFS ATC Desk adds a controller-oriented panel to the GeoFS Live Map, with multiplayer chat, frequency-aware virtual COM, airport surface diagrams, METAR/ATIS tools, radar data blocks and range-and-bearing measurements.
 
-> **Current userscript:** `4.31.1`  
-> **Current AI Worker build:** `4.31.1`  
+> **Current userscript:** `4.32.0`  
+> **Current AI Worker build:** `4.32.0`  
 > **Target platform:** GeoFS **Beta 4.0**  
 > **Userscript manager:** Tampermonkey  
 > **Project scope:** flight simulation and ATC role-play only.  
-> **Release details:** [README_4.31.1.md](README_4.31.1.md) · [installation and verification](AI_ATC_SETUP_v4.31.1.md) · [changelog](CHANGELOG_4.31.1.md)
+> **Release details:** [README_4.32.0.md](README_4.32.0.md) · [installation and verification](AI_ATC_SETUP_v4.32.0.md) · [changelog](CHANGELOG_4.32.0.md)
 
 ---
 
@@ -195,7 +195,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 ### Install from this GitHub repository
 
 1. Install Tampermonkey in your browser.
-2. Open [`GeoFS_ATC_Desk_v4.31.1.user.js`](GeoFS_ATC_Desk_v4.31.1.user.js) in this repository.
+2. Open [`GeoFS_ATC_Desk_v4.32.0.user.js`](GeoFS_ATC_Desk_v4.32.0.user.js) in this repository.
 3. Open the **Raw** view. Tampermonkey should display its userscript installation page.
 4. Select **Install**.
 5. Sign in to GeoFS Beta 4.0 and reload the Live Map.
@@ -204,7 +204,7 @@ It is not intended for GeoFS 3.9 or the stable GeoFS site.
 Once this repository is published, the direct installation URL will follow this pattern:
 
 ```text
-https://raw.githubusercontent.com/Steely001/GeoFS-Advanced-ATC/main/GeoFS_ATC_Desk_v4.31.1.user.js
+https://raw.githubusercontent.com/Steely001/GeoFS-Advanced-ATC/main/GeoFS_ATC_Desk_v4.32.0.user.js
 ```
 
 The direct URL above installs the current userscript release.
@@ -215,7 +215,7 @@ The direct URL above installs the current userscript release.
 2. Install the new version from the repository's Raw view.
 3. Fully reload the GeoFS Live Map and simulator tabs.
 
-Do not run multiple ATC Desk versions at the same time. Version 4.31.1 contains duplicate-version guards for earlier releases.
+Do not run multiple ATC Desk versions at the same time. Version 4.32.0 contains duplicate-version guards for earlier releases.
 
 ---
 
@@ -347,21 +347,19 @@ Simulator clients send a compact telemetry heartbeat every 10 seconds while a su
 
 The coordinator checks fresh multiplayer positions, altitude, speed and heading to identify converging game traffic. It can return a conflict alert and hold a simulated runway request. Stale tracks are not treated as current evidence. A runway lock for a departure is released after a fresh airborne phase change; an arrival lock remains through touchdown until fresh telemetry confirms the aircraft has left the charted runway segment. Queue position changes and conflict advisories can be announced through the private AI voice/subtitle channel.
 
-### Proactive Approach traffic avoidance (4.31.1)
+### Proactive Approach traffic avoidance (4.32.0)
 
-Approach no longer waits for a pilot to ask for a new vector when the airport coordinator detects converging GeoFS multiplayer tracks. On a fresh conflict, the pilot-side client requests an immediate game-only heading correction from the Worker. The request includes the other aircraft's current track, projected conflict data, the active flight plan and the current destination. Approach uses those data to suggest a corrective heading and, when useful, an altitude target while keeping the route and destination in view.
+The airport coordinator only flags a converging track when both aircraft have a usable callsign, current position, altitude, speed and heading. Unknown or incomplete multiplayer tracks are ignored, so they do not produce an “UNKNOWN” warning.
 
-The existing 10-second telemetry heartbeat drives this process; it does not add a fast map-polling loop. A five-minute per-airport cooldown prevents repeated vectors for the same unresolved traffic picture. After two consecutive heartbeat updates no longer show the conflict, the client asks Approach to resume the arrival sequence toward the selected destination runway and starts a fresh chart-validated vector plan.
+When a conflict is confirmed, the Worker evaluates candidate headings against the current GeoFS tracks and issues a short correction only when the projected closest distance improves for every identified conflict. If the track data cannot support a defensible correction, the client stays quiet: it does not print telemetry gaps or internal validation messages. Human Approach control always takes priority. These are game-only advisories, not real-world separation guidance, and they cannot guarantee that every conflict is detected. The existing 10-second heartbeat remains unchanged.
 
-A vector is not generated when the coordinator cannot confirm a current conflict or when the Worker cannot validate a useful heading. In that case the panel reports that the conflict remains unconfirmed and does not invent an avoidance vector. Human Approach control always takes priority. These are game-only advisories based on incomplete multiplayer tracks; they do not guarantee conflict detection or separation.
-
-### Flight-plan-aware instructions (4.31.1)
+### Flight-plan-aware instructions (4.32.0)
 
 When the GeoFS flight plan is loaded, the simulator client reads its ordered waypoints and includes them with AI requests and telemetry. The reader uses the GeoFS flight-plan controller exposed by the simulator, and sends the waypoint identifier/type, coordinates, altitude target, speed target and heading when available. It is read-only: ATC Desk does not change the route, insert waypoints, or operate the autopilot.
 
 The AI uses the active route to preserve the pilot's destination, select the next waypoint, respect available altitude/speed targets, infer a departure runway from the DPT waypoint and, for arrivals, infer a destination runway from the DST waypoint and charted runway geometry. If the plan is absent or does not contain enough information, the AI must not invent destinations or waypoints; it uses information explicitly supplied by the pilot or asks one essential clarification.
 
-### Continuous departure support (4.31.1)
+### Continuous departure support (4.32.0)
 
 When COM1 is tuned to Ground, the aircraft is positively confirmed on the ground, and the airport chart provides a connected taxi route, the client starts a local departure session. It prefers a usable DPT waypoint from the active GeoFS flight plan; when no plan is loaded, it may use a clear METAR wind direction and charted runway geometry to select a departure runway. If neither source supports a clear runway choice, it asks for one confirmation:
 
@@ -392,9 +390,9 @@ The session checks for a flight-plan change, COM1 change, human controller takeo
 
 The AI feature requires a project-maintained Cloudflare Worker. The Gemini credential stays in the Worker secret; it is never placed in the userscript.
 
-For version 4.31.1, deploy the updated `ai-worker/worker.mjs` while retaining the existing `ai-worker/airport-traffic-coordinator.mjs`, `ai-worker/wrangler.toml`, all Durable Object bindings and migrations. This release adds no Durable Object class, binding, migration or secret.
+For version 4.32.0, deploy the updated `ai-worker/worker.mjs` while retaining the existing `ai-worker/airport-traffic-coordinator.mjs`, `ai-worker/wrangler.toml`, all Durable Object bindings and migrations. This release adds no Durable Object class, binding, migration or secret.
 
-After deployment, the Worker health endpoint must report `workerBuild: "4.31.1"` and `airportTrafficCoordinator: true`. The matching 4.31.1 userscript checks the Worker build before enabling AI. See [AI_ATC_SETUP_v4.31.1.md](AI_ATC_SETUP_v4.31.1.md) for deployment, installation and automatic-vector verification.
+After deployment, the Worker health endpoint must report `workerBuild: "4.32.0"` and `airportTrafficCoordinator: true`. The matching 4.32.0 userscript checks the Worker build before enabling AI. See [AI_ATC_SETUP_v4.32.0.md](AI_ATC_SETUP_v4.32.0.md) for deployment, installation and automatic-vector verification.
 
 The starter Worker limits are 12 requests per pilot per hour, 30 per IP per hour, 500 requests per day and 5,000 per month across the community. The 10-second telemetry endpoint does not call Gemini and has its own per-pilot Durable Object throttle. These request caps are not guaranteed spend caps; the maintainer should also monitor provider usage and configure budget alerts. CORS origin checks and a pseudonymous player hash are not authentication; the public endpoint is not abuse-proof.
 
@@ -524,7 +522,7 @@ Check the status line and server response time. GeoFS may respond slowly or rate
 
 Bug reports are most useful when they include:
 
-- ATC Desk version (currently `4.31.1`)
+- ATC Desk version (currently `4.32.0`)
 - GeoFS page type (`map.php` or `geofs.php`)
 - Browser and userscript manager versions
 - Airport ICAO, if the issue concerns airport data
@@ -540,9 +538,11 @@ Feature suggestions are welcome. Please keep requests specific and indicate whet
 GeoFS ATC Desk is an independent community userscript. It is not affiliated with or endorsed by GeoFS, OurAirports, Datamask Aviation or the maintainers of GeoFsRampRadar. Third-party names and services belong to their respective owners.
 
 
-## Automatic Approach vector updates
+## Automatic Approach vector updates (4.32.0)
 
-Version 4.31.1 lets Approach prepare a short, chart-validated sequence of follow-on vectors with the first vector request. The pilot receives each update automatically when the aircraft reaches its planned distance from the charted runway threshold; no repeated prompt or additional Gemini request is needed. The sequence stops on COM frequency change, human-controller takeover, touchdown, a significant move away from the planned arrival, or session expiry. The plan is rejected when the requested runway or threshold is not in the loaded chart.
+A request such as `Approach, request vectors to runway 13L` is sufficient; the pilot does not need to ask for a “full vector sequence”. When the selected runway and both runway ends are present in the loaded chart, the Worker creates the initial heading and a set of distance triggers from the aircraft's measured distance to that runway threshold. The simulator client checks those triggers once per second and recalculates each new heading from the aircraft's live position toward the runway centreline extended on the approach side. It no longer depends on Gemini generating a complete sequence of headings.
+
+The number and spacing of updates adapts to the remaining distance. Very close to the threshold, the system may only have room for a direct final vector; it will not invent extra turns. Automatic updates stop on COM frequency change, human-controller takeover, touchdown, a significant move away from the planned arrival, or session expiry. Valid chart runway geometry and an airborne aircraft position are required.
 
 These instructions are for GeoFS role-play only. They are not real-world ATC procedures or flight guidance.
 
@@ -552,4 +552,4 @@ AI-generated replies do **not** use GeoFS multiplayer chat. The simulator-side A
 
 Human ATC transmissions are unchanged: human controller messages continue to use the normal frequency-wide COM/chat path. Pilot requests are still detected from the existing frequency-tagged GeoFS pilot chat messages; those pilot-originated messages may remain visible in chat. This change suppresses **AI outbound replies**, not pilot-originated requests or human ATC messages.
 
-The current AI integration requires Worker 4.31.1, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the existing `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.31.1.md](AI_ATC_SETUP_v4.31.1.md).
+The current AI integration requires Worker 4.32.0, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the existing `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.32.0.md](AI_ATC_SETUP_v4.32.0.md).

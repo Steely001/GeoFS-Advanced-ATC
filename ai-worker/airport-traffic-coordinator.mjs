@@ -56,7 +56,11 @@ function runwayProjection(track, runway) {
 }
 
 function predictConflict(own, other) {
-  if (!finite(own.lat) || !finite(own.lon) || !finite(own.altitudeFt)
+  const callsign = text(other?.callsign || '', 24).toUpperCase();
+  if (!callsign || ['UNKNOWN', 'N/A', 'NA', 'NONE', 'NULL', 'AIRCRAFT'].includes(callsign)
+      || ![own?.speedKnots, own?.heading, other?.speedKnots, other?.heading]
+        .every(value => value != null && Number.isFinite(Number(value)))
+      || !finite(own.lat) || !finite(own.lon) || !finite(own.altitudeFt)
       || !finite(other.lat) || !finite(other.lon) || !finite(other.altitudeFt)) return null;
   if ((own.onGround === true && other.onGround !== false)
       || (other.onGround === true && own.onGround !== false)) return null;
