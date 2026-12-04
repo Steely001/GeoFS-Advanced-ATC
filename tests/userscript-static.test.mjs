@@ -24,8 +24,14 @@ assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
   'Pilot requests must be explicitly marked as GeoFS-only simulation');
 assert.match(source, /onGround: aircraft\.onGround === true/,
   'Pilot requests must transmit the positively confirmed GeoFS ground-contact state');
-assert.match(source, /aircraft\.onGround !== true/,
-  'Ground taxi and pushback are blocked unless GeoFS confirms ground contact');
+assert.match(source, /groundMovementRequest && aircraft\.onGround !== true/,
+  'Only Ground surface-movement requests are blocked unless GeoFS confirms ground contact');
+assert.match(source, /async function loadAiPilotAirportFrequencyDirectory/,
+  'The pilot frequency directory must load independently from COM1 tuning');
+assert.match(source, /candidates\.sort\(\(a, b\) => a\.distanceNm - b\.distanceNm/,
+  'The directory should auto-detect the nearest airport with listed frequencies');
+assert.match(source, /frequencies loaded\. Select a service below to tune COM1/i,
+  'A manually selected airport must show frequencies before the player tunes COM1');
 assert.match(source, /renderAiPilotAirportFrequencyDirectory/,
   'The pilot AI ATC panel must show the selected airport frequency directory');
 assert.match(source, /tuneNativeCom1Frequency\(frequency\)/,
