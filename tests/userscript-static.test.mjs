@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.0.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.1.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -22,6 +22,14 @@ assert.match(source, /profile\.requiresChart && !chart/,
   'Only chart-dependent services should be blocked when no chart is available');
 assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
   'Pilot requests must be explicitly marked as GeoFS-only simulation');
+assert.match(source, /onGround: aircraft\.onGround === true/,
+  'Pilot requests must transmit the positively confirmed GeoFS ground-contact state');
+assert.match(source, /aircraft\.onGround !== true/,
+  'Ground taxi and pushback are blocked unless GeoFS confirms ground contact');
+assert.match(source, /renderAiPilotAirportFrequencyDirectory/,
+  'The pilot AI ATC panel must show the selected airport frequency directory');
+assert.match(source, /tuneNativeCom1Frequency\(frequency\)/,
+  'The pilot can tune COM1 directly from the listed airport frequencies');
 assert.match(source, /trafficSnapshot: getGeoFsSimulationTrafficSnapshot\(liveAircraft\)/,
   'AI request must include the current GeoFS multiplayer traffic snapshot');
 assert.match(source, /runwayGeometry/,
