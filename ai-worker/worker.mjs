@@ -974,7 +974,7 @@ function buildSimApproachVectorOutput(payload) {
   }
 
   if (steps.length) {
-    const firstTarget = destinationPointNm(threshold, approachBearing, initialTargetDistanceNm);
+    const firstTarget = destinationPointNm(threshold, (approachBearing + 180) % 360, initialTargetDistanceNm);
     const heading = firstTarget
       ? initialBearingDegreesBetween(aircraft, firstTarget) : null;
     if (heading == null) {
