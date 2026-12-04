@@ -4750,6 +4750,10 @@
 
       const flightPlan = options.flightPlan || getLocalAiFlightPlanData();
       const groundRoute = options.groundRoute || { routeVerified: false, routeLevel: 'none' };
+      const conversation = state.aiPanelMessages
+        .filter(entry => entry.frequency === frequency && ['pilot', 'assistant'].includes(entry.kind))
+        .slice(-8)
+        .map(entry => ({ role: entry.kind === 'pilot' ? 'user' : 'model', text: entry.text }));
       const requestId = 'proactive-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       const payload = {
         requestId: requestId,
@@ -4760,7 +4764,7 @@
         pilotId: recipientId,
         callsign: aircraft.callsign || 'Aircraft',
         pilotMessage: clean(pilotMessage).slice(0, 220),
-        conversation: [],
+        conversation: conversation,
         simulationMode: 'GEOFS_ROLEPLAY',
         proactiveIntent: proactiveIntent,
         aircraft: {
@@ -5055,6 +5059,10 @@
     const flightPlan = getLocalAiFlightPlanData();
     const signature = flightPlanSignature(flightPlan);
     if (flightPlan.available && !session.planSignature) {
+      if (session.phase === 'taxi' || session.phase === 'partial-stop') {
+        stopAiDepartureSession('A flight plan became available during Ground taxi. Request a fresh chart-verified route before continuing.');
+        return;
+      }
       session.planSignature = signature;
       const dptIndex = flightPlan.waypoints.findIndex(wp => wp.type === 'DPT');
       session.nextWaypointIndex = nextFlightPlanWaypointIndex(
