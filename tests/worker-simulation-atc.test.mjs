@@ -639,7 +639,7 @@ for (const [index, pilotMessage] of [
 // Emergency follow-ups are handed to Gemini after the first deterministic acknowledgement.
 {
   const before = geminiCalls;
-  nextModelDecision = { decision: 'respond', reply: 'N123AB, priority role-play active. Based on the supplied game state, confirm the airport you intend to use.' };
+  nextModelDecision = { decision: 'respond', reply: 'N123AB, priority active. Based on the supplied state, confirm the airport you intend to use.' };
   const { status, json } = await call('/v1/request', {
     requestId: 'sim-emergency-followup', icao: 'KSEA', airportName: 'Seattle Tacoma',
     service: 'TOWER', frequency: '119.900', pilotId: 'pilot123', callsign: 'N123AB',
@@ -656,7 +656,7 @@ for (const [index, pilotMessage] of [
     groundRoute: { routeVerified: false }
   });
   assert.equal(status, 200);
-  assert.match(json.reply, /priority role-play active/i);
+  assert.match(json.reply, /priority active/i);
   assert.equal(geminiCalls, before + 1);
 }
 
