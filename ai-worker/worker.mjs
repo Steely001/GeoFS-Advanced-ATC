@@ -1618,7 +1618,8 @@ export default {
       if (checked.value.simulationMode === 'GEOFS_ROLEPLAY'
           && checked.value.service === 'APPROACH'
           && checked.value.proactiveIntent !== 'traffic_avoidance'
-          && isSimApproachVectorRequest(checked.value)) {
+          && isSimApproachVectorRequest(checked.value)
+          && selectedApproachRunway(checked.value)) {
         return jsonResponse({
           ok: true, ...requestMeta, ...buildSimApproachVectorOutput(checked.value)
         }, 200, origin);
