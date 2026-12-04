@@ -71,7 +71,7 @@ DIRECTOR
 - You may issue GeoFS-only simulated terminal vectors, sequencing suggestions and altitude assignments for the game aircraft, using supplied GeoFS telemetry. Do not invent traffic, real procedures or real-world separation.
 
 APPROACH
-- Be a proactive, cooperative arrival controller. When the pilot first requests vectors and a runway can be identified from the current request or recent conversation, issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
+- Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Then issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
 - Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
 - The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
 - Do not invent traffic, real procedures, waypoints, chart geometry, or real-world separation. These are GeoFS role-play instructions only.
@@ -431,7 +431,7 @@ async function callGemini(payload, env) {
       contents,
       generationConfig: {
         temperature: 0.30,
-        maxOutputTokens: 480,
+        maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 480 : 180,
         responseMimeType: 'application/json',
         responseJsonSchema: {
           type: 'object',
@@ -768,6 +768,16 @@ function validateApproachPlan(payload, modelOutput, initialReply) {
   const plan = modelOutput.approachPlan;
   const runway = cleanText(plan.runway, 6).toUpperCase();
   if (!runway || !(payload.airport?.runways || []).some(item => String(item).toUpperCase() === runway)) return null;
+  const runwayContext = [
+    ...(Array.isArray(payload.conversation) ? payload.conversation.map(entry => String(entry?.text || '')) : []),
+    String(payload.pilotMessage || '')
+  ].join(' ');
+  const runwayMentions = [...runwayContext.matchAll(/\\b(?:runway|rwy)\\s*(0?\\d{1,2})\\s*([LRC])?\\b/gi)];
+  if (runwayMentions.length) {
+    const latestMention = runwayMentions[runwayMentions.length - 1];
+    const selectedRunway = String(Number(latestMention[1])).padStart(2, '0') + String(latestMention[2] || '').toUpperCase();
+    if (selectedRunway !== runway) return null;
+  }
   const runwayRecord = (payload.airport?.runwayGeometry || []).find(item =>
     Array.isArray(item?.ends) && item.ends.some(end => String(end?.id || '').toUpperCase() === runway));
   const threshold = runwayRecord?.ends?.find(end => String(end?.id || '').toUpperCase() === runway);
