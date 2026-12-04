@@ -611,7 +611,7 @@ for (const [index, pilotMessage] of [
   };
   nextModelDecision = {
     decision: 'respond',
-    reply: 'N123AB, turn heading 075 and maintain 3000 ft to avoid SIM22, then rejoin the filed route.'
+    reply: 'N123AB, turn heading 270 and maintain 3000 ft to avoid SIM22, then rejoin the filed route.'
   };
   const { status, json } = await call('/v1/request', {
     requestId: 'sim-approach-proactive-traffic', icao: 'KSEA', airportName: 'Seattle Tacoma',
@@ -620,7 +620,7 @@ for (const [index, pilotMessage] of [
     proactiveIntent: 'traffic_avoidance',
     pilotMessage: 'Approach, provide an immediate GeoFS heading vector to avoid converging traffic SIM22. Preserve my active flight plan and destination.',
     conversation: [],
-    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 180 },
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 0 },
     distanceFromAirportNm: 8,
     flightPlan: {
       available: true, activeIndex: 1,
@@ -637,12 +637,54 @@ for (const [index, pilotMessage] of [
   });
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
-  assert.match(json.reply, /heading 075/i);
+  assert.match(json.reply, /heading 270/i);
   assert.equal(json.approachPlan, undefined);
   const modelContext = JSON.parse(lastGeminiPayload.contents.at(-1).parts[0].text);
   assert.equal(modelContext.proactiveIntent, 'traffic_avoidance');
   assert.equal(modelContext.flightPlan.waypoints[2].ident, 'KPDX');
   assert.equal(modelContext.airportCoordination.conflicts[0].callsign, 'SIM22');
+  env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
+}
+
+// A proposed traffic vector that does not improve the predicted closest approach is rejected.
+{
+  const previousCoordinator = env.AIRPORT_TRAFFIC_COORDINATOR;
+  env.AIRPORT_TRAFFIC_COORDINATOR = {
+    idFromName: icao => icao,
+    get: () => ({
+      async fetch(request) {
+        const input = await request.json();
+        return Response.json({
+          ok: true, available: true, icao: input.icao, trafficAvailable: true,
+          conflicts: [{ callsign: 'SIM22', distanceNm: 0.7, projectedDistanceNm: 0, seconds: 11, relativeAltitudeFt: -200 }],
+          sequences: [], ownQueues: []
+        });
+      }
+    })
+  };
+  nextModelDecision = {
+    decision: 'respond',
+    reply: 'N123AB, turn heading 000 and maintain 3000 ft to avoid SIM22.'
+  };
+  const { status, json } = await call('/v1/request', {
+    requestId: 'sim-approach-proactive-traffic-invalid-vector', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'APPROACH', frequency: '119.200', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    proactiveIntent: 'traffic_avoidance',
+    pilotMessage: 'Approach, provide an immediate GeoFS heading vector to avoid converging traffic SIM22.',
+    conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 0 },
+    distanceFromAirportNm: 8,
+    flightPlan: { available: false, activeIndex: 0, waypoints: [] },
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: [], taxiways: [], gates: [], holdingPoints: [], metar: '', runwayGeometry: [] },
+    trafficSnapshot: { available: true, observedAt: Date.now(), source: 'GeoFS multiplayer user cache', radiusNm: 20,
+      players: [{ callsign: 'SIM22', lat: 47.46, lon: -122.3, altitudeFt: 4800, speedKnots: 100, heading: 180, distanceNm: 0.7, relativeAltitudeFt: -200 }] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'respond');
+  assert.match(json.reply, /cannot confirm a heading correction/i);
+  assert.doesNotMatch(json.reply, /heading 000/i);
   env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
 }
 
