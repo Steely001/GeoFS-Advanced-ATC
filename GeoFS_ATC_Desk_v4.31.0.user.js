@@ -4527,7 +4527,9 @@
         trafficSnapshot: getGeoFsSimulationTrafficSnapshot(aircraft),
         distanceFromAirportNm: Number(distanceNm.toFixed(2)),
         airport: context.airport,
-        groundRoute: { routeVerified: false, routeLevel: 'none' }
+        groundRoute: { routeVerified: false, routeLevel: 'none' },
+        flightPlan: getLocalAiFlightPlanData(),
+        proactiveIntent: ''
       };
       const response = await fetch(endpoint, {
         method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
@@ -4752,7 +4754,9 @@
         },
         trafficSnapshot: getGeoFsSimulationTrafficSnapshot(liveAircraft),
         distanceFromAirportNm: Number(distanceNm.toFixed(2)),
-        airport, groundRoute
+        airport, groundRoute,
+        flightPlan: getLocalAiFlightPlanData(),
+        proactiveIntent: ''
       };
 
       setAiPilotPanelStatus(`AI ${service} is processing your private request · ${icao} · ${frequency} MHz…`, 'wait');
