@@ -686,6 +686,45 @@ for (const [index, pilotMessage] of [
   env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
 }
 
+// An unidentified multiplayer conflict is silently ignored rather than shown as UNKNOWN.
+{
+  const previousCoordinator = env.AIRPORT_TRAFFIC_COORDINATOR;
+  env.AIRPORT_TRAFFIC_COORDINATOR = {
+    idFromName: icao => icao,
+    get: () => ({
+      async fetch(request) {
+        const input = await request.json();
+        return Response.json({
+          ok: true, available: true, icao: input.icao, trafficAvailable: true,
+          conflicts: [{ callsign: 'UNKNOWN', distanceNm: 0.7, projectedDistanceNm: 0.1, seconds: 12, relativeAltitudeFt: -100 }],
+          sequences: [], ownQueues: []
+        });
+      }
+    })
+  };
+  const beforeGemini = geminiCalls;
+  const { status, json } = await call('/v1/request', {
+    requestId: 'sim-approach-unknown-traffic-silent', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'APPROACH', frequency: '119.200', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    proactiveIntent: 'traffic_avoidance',
+    pilotMessage: 'Approach, provide a heading to avoid converging traffic.',
+    conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 5000, speedKnots: 100, heading: 0, onGround: false },
+    distanceFromAirportNm: 8,
+    flightPlan: { available: false, activeIndex: 0, waypoints: [] },
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: [], taxiways: [], gates: [], holdingPoints: [], metar: '', runwayGeometry: [] },
+    trafficSnapshot: { available: true, observedAt: Date.now(), source: 'GeoFS multiplayer user cache', radiusNm: 20,
+      players: [{ callsign: 'UNKNOWN', lat: 47.46, lon: -122.3, altitudeFt: 4900, speedKnots: 100, heading: 180, distanceNm: 0.7 }] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.equal(json.decision, 'ignore');
+  assert.equal(json.reply, '');
+  assert.equal(geminiCalls, beforeGemini);
+  env.AIRPORT_TRAFFIC_COORDINATOR = previousCoordinator;
+}
+
 // A runway-specific request creates a complete distance-triggered vector plan without relying on Gemini.
 {
   const beforeGemini = geminiCalls;
