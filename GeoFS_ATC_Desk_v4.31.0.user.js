@@ -4591,6 +4591,446 @@
     }
   }
 
+  function findAiServiceFrequency(airport, service) {
+    const target = String(service || '').toUpperCase();
+    const item = (airport?.frequencies || []).find(entry =>
+      String(entry?.service || '').toUpperCase() === target && normalizeComFrequency(entry?.frequency));
+    return item ? normalizeComFrequency(item.frequency) : '';
+  }
+
+  function nextFlightPlanWaypointIndex(plan, afterIndex = -1) {
+    const waypoints = Array.isArray(plan?.waypoints) ? plan.waypoints : [];
+    for (let i = Math.max(0, Number(afterIndex) + 1); i < waypoints.length; i++) {
+      if (waypoints[i]?.type !== 'DPT') return i;
+    }
+    return -1;
+  }
+
+  async function sendProactiveAiPanelRequest(proactiveIntent, pilotMessage, options = {}) {
+    const isTraffic = proactiveIntent === 'traffic_avoidance';
+    if (isTraffic ? state.aiTrafficVectorInFlight : state.aiDepartureProactiveInFlight) return { ok: false, reason: 'busy' };
+    if (isTraffic) state.aiTrafficVectorInFlight = true;
+    else state.aiDepartureProactiveInFlight = true;
+
+    try {
+      let stationContext = state.aiPilotAirportContext;
+      const frequency = getNativeCom1Frequency();
+      if (!stationContext || stationContext.frequency !== frequency) {
+        stationContext = await refreshAiPilotStationContext(false);
+      }
+      if (!stationContext || stationContext.frequency !== frequency || PAGE_MODE !== 'sim') return { ok: false, reason: 'station_unavailable' };
+      const service = stationContext.service;
+      if ((isTraffic && service !== 'APPROACH')
+          || (proactiveIntent === 'departure_tower' && service !== 'TOWER')
+          || (proactiveIntent === 'departure_initial' && service !== 'DEPARTURE')
+          || (proactiveIntent === 'departure_waypoint' && !['DEPARTURE', 'CONTROL'].includes(service))
+          || (proactiveIntent === 'departure_control' && service !== 'CONTROL')) {
+        return { ok: false, reason: 'wrong_service' };
+      }
+      const owner = getAtcPresenceOwner({
+        icao: stationContext.icao, service: aiPresenceService(service), frequency: frequency
+      });
+      if (owner) {
+        state.aiPanelMode = 'human';
+        setAiPilotPanelStatus('HUMAN ' + service + ' ACTIVE · ' + (owner.callsign || owner.controllerId) + '.', 'human');
+        return { ok: false, reason: 'human_controller' };
+      }
+
+      const recipientId = getLocalAiRecipientIds()[0] || '';
+      if (!recipientId) return { ok: false, reason: 'multiplayer_identity_unavailable' };
+      const aircraft = getLocalAiAircraftData();
+      if (!aircraft || !Number.isFinite(aircraft.altitudeFt)) return { ok: false, reason: 'aircraft_state_unavailable' };
+      const airportLocation = stationContext.airportLocation || {};
+      const distanceNm = validAirportPoint(airportLocation)
+        ? haversineNm(aircraft.lat, aircraft.lon, Number(airportLocation.lat), Number(airportLocation.lon))
+        : Number(stationContext.distanceNm);
+      if (!Number.isFinite(distanceNm)) return { ok: false, reason: 'airport_distance_unavailable' };
+
+      const flightPlan = options.flightPlan || getLocalAiFlightPlanData();
+      const groundRoute = options.groundRoute || { routeVerified: false, routeLevel: 'none' };
+      const requestId = 'proactive-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      const payload = {
+        requestId: requestId,
+        icao: stationContext.icao,
+        airportName: stationContext.airport?.name || stationContext.icao,
+        service: service,
+        frequency: frequency,
+        pilotId: recipientId,
+        callsign: aircraft.callsign || 'Aircraft',
+        pilotMessage: clean(pilotMessage).slice(0, 220),
+        conversation: [],
+        simulationMode: 'GEOFS_ROLEPLAY',
+        proactiveIntent: proactiveIntent,
+        aircraft: {
+          type: aircraft.aircraftType || 'Unknown',
+          lat: Number(aircraft.lat),
+          lon: Number(aircraft.lon),
+          altitudeFt: Math.round(aircraft.altitudeFt),
+          speedKnots: aircraft.speedKnots == null ? null : Math.round(aircraft.speedKnots),
+          heading: aircraft.heading == null ? null : Math.round(aircraft.heading),
+          onGround: isAiAircraftConfirmedOnAirportGround(aircraft, stationContext)
+        },
+        trafficSnapshot: getGeoFsSimulationTrafficSnapshot(aircraft),
+        distanceFromAirportNm: Number(distanceNm.toFixed(2)),
+        airport: stationContext.airport,
+        groundRoute: groundRoute,
+        flightPlan: flightPlan
+      };
+
+      const endpoint = getAiApiUrl('/v1/request');
+      if (!endpoint || !state.aiWorkerReady) return { ok: false, reason: 'worker_unavailable' };
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), AI_ATC_REQUEST_TIMEOUT_MS);
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(payload), signal: controller.signal
+        });
+      } finally { window.clearTimeout(timeout); }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.ok !== true || result?.requestId !== requestId
+          || result?.icao !== stationContext.icao || result?.service !== service
+          || result?.frequency !== frequency || result?.workerBuild !== '4.31.0'
+          || !['respond', 'ignore', 'human_required'].includes(result?.decision)) {
+        return { ok: false, reason: result?.error || 'worker_response_invalid' };
+      }
+
+      const newOwner = getAtcPresenceOwner({
+        icao: stationContext.icao, service: aiPresenceService(service), frequency: frequency
+      });
+      if (newOwner) {
+        state.aiPanelMode = 'human';
+        setAiPilotPanelStatus('HUMAN ' + service + ' ACTIVE · ' + (newOwner.callsign || newOwner.controllerId) + '.', 'human');
+        return { ok: false, reason: 'human_controller' };
+      }
+      if (result.decision !== 'respond') return { ok: false, reason: 'no_response' };
+
+      if (isTraffic && !/\b(?:heading|vector)\s*(?:to\s*)?\d{1,3}\b/i.test(clean(result.reply || ''))) {
+        return { ok: false, reason: 'no_valid_avoidance_heading' };
+      }
+      const message = aiPilotReplyText(service, aircraft.callsign, result, groundRoute, pilotMessage);
+      if (!message || message.length > 220) return { ok: false, reason: 'message_invalid' };
+      const delivery = await deliverAiPanelMessage(
+        recipientId, frequency, message, requestId + '|delivery',
+        stationContext.icao, service, 'AI', true
+      );
+      if (!delivery.ok) return { ok: false, reason: delivery.error || 'private_delivery_failed' };
+      state.aiPanelMode = 'ai';
+      setAiPilotPanelStatus(
+        isTraffic ? 'Approach issued a proactive traffic-avoidance vector.'
+          : 'AI ' + service + ' issued the next proactive departure instruction.',
+        'ok'
+      );
+
+      const handoffTarget = getValidatedAiHandoff(result.handoff, stationContext.airport, service);
+      if (handoffTarget && getNativeCom1Frequency() === frequency
+          && await tuneNativeCom1Frequency(handoffTarget.frequency)) {
+        updateAiPilotPanelFrequency(handoffTarget.frequency, stationContext.icao);
+      }
+      return { ok: true, message: message, result: result };
+    } catch (error) {
+      const reason = clean(error?.name === 'AbortError' ? 'Proactive ATC request timed out.' : error?.message || error);
+      if (reason) console.warn('[GeoFS ATC Desk ' + VERSION + '] Proactive ATC request failed:', reason);
+      return { ok: false, reason: reason };
+    } finally {
+      if (isTraffic) state.aiTrafficVectorInFlight = false;
+      else state.aiDepartureProactiveInFlight = false;
+    }
+  }
+
+  async function sendDepartureGroundInstruction(session) {
+    if (!session || session.phase === 'partial-stop') return false;
+    const context = state.aiPilotAirportContext;
+    const recipientId = getLocalAiRecipientIds()[0] || '';
+    const aircraft = getLocalAiAircraftData();
+    if (!context || context.service !== 'GROUND' || !recipientId || !aircraft) return false;
+    const pilotMessage = 'Taxi to runway ' + session.runway + ' using the loaded airport chart.';
+    const message = aiPilotReplyText(
+      'GROUND', aircraft.callsign,
+      { decision: 'respond', reply: 'Chart-based taxi route prepared.' },
+      session.groundRoute, pilotMessage
+    );
+    const delivery = await deliverAiPanelMessage(
+      recipientId, session.frequency, message,
+      session.sessionId + '|ground-taxi',
+      session.icao, 'GROUND', 'AI', true
+    );
+    if (!delivery.ok) {
+      setAiPilotPanelStatus('Ground taxi instruction could not be delivered. Remain at the current position.', 'warn');
+      return false;
+    }
+    setAiPilotPanelStatus(
+      session.groundRoute.routeLevel === 'complete'
+        ? 'Ground departure guidance active · charted holding point ' + session.groundRoute.destinationLabel + '.'
+        : 'Ground route is partial · stop at ' + session.groundRoute.destinationLabel + '; no runway entry is implied.',
+      session.groundRoute.routeLevel === 'complete' ? 'ok' : 'warn'
+    );
+    return true;
+  }
+
+  function startAiDepartureSession(stationContext, aircraft, flightPlan) {
+    if (state.aiDepartureSession || PAGE_MODE !== 'sim'
+        || stationContext?.service !== 'GROUND'
+        || !isAiAircraftConfirmedOnAirportGround(aircraft, stationContext)
+        || !flightPlan?.available || !stationContext.chart) return false;
+    const humanOwner = getAtcPresenceOwner({
+      icao: stationContext.icao, service: aiPresenceService('GROUND'), frequency: stationContext.frequency
+    });
+    if (humanOwner) return false;
+    const runway = deriveFlightPlanDepartureRunway(flightPlan, stationContext.chart);
+    if (!runway) return false;
+    const groundRoute = findAirportGroundRoute(
+      stationContext.chart, aircraft, 'taxi to runway ' + runway
+    );
+    if (!groundRoute?.routeVerified || !validAirportPoint(groundRoute.destinationPoint)) return false;
+
+    const towerFrequency = findAiServiceFrequency(stationContext.airport, 'TOWER');
+    if (!towerFrequency) return false;
+    const departureFrequency = findAiServiceFrequency(stationContext.airport, 'DEPARTURE');
+    const controlFrequency = findAiServiceFrequency(stationContext.airport, 'CONTROL');
+    const dptIndex = flightPlan.waypoints.findIndex(wp => wp.type === 'DPT');
+    const firstWaypointIndex = nextFlightPlanWaypointIndex(
+      flightPlan, Math.max(dptIndex, Number(flightPlan.activeIndex || 0) - 1)
+    );
+    const sessionId = 'departure-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    const session = {
+      sessionId: sessionId,
+      icao: stationContext.icao,
+      pilotId: getLocalAiRecipientIds()[0] || '',
+      frequency: normalizeComFrequency(stationContext.frequency),
+      service: 'GROUND',
+      phase: groundRoute.routeLevel === 'complete' ? 'taxi' : 'partial-stop',
+      runway: runway,
+      groundRoute: groundRoute,
+      destinationPoint: groundRoute.destinationPoint,
+      towerFrequency: towerFrequency,
+      departureFrequency: departureFrequency,
+      controlFrequency: controlFrequency,
+      nextWaypointIndex: firstWaypointIndex,
+      planSignature: flightPlanSignature(flightPlan),
+      startedAt: Date.now(),
+      expiresAt: Date.now() + 45 * 60 * 1000,
+      transitioning: false
+    };
+    state.aiDepartureSession = session;
+    stopApproachVectorSession();
+    void sendDepartureGroundInstruction(session);
+    return true;
+  }
+
+  async function switchAiDepartureService(session, service, proactiveIntent, pilotMessage) {
+    if (!session || state.aiDepartureProactiveInFlight || session.transitioning) return false;
+    const currentContext = state.aiPilotAirportContext;
+    if (!currentContext || currentContext.icao !== session.icao) return false;
+    const frequency = findAiServiceFrequency(currentContext.airport, service);
+    if (!frequency) {
+      setAiPilotPanelStatus(service + ' is not listed at this airport; departure guidance remains on ' + session.service + '.', 'warn');
+      return false;
+    }
+    session.transitioning = true;
+    const previousFrequency = session.frequency;
+    const previousService = session.service;
+    const previousPhase = session.phase;
+    session.service = service;
+    session.frequency = frequency;
+    try {
+      if (getNativeCom1Frequency() !== frequency && !await tuneNativeCom1Frequency(frequency)) {
+        session.frequency = previousFrequency;
+        session.service = previousService;
+        session.phase = previousPhase;
+        setAiPilotPanelStatus('GeoFS did not confirm the automatic COM1 handoff to ' + service + '.', 'warn');
+        return false;
+      }
+      updateAiPilotPanelFrequency(frequency, session.icao);
+      const nextContext = await refreshAiPilotStationContext(true, session.icao);
+      if (!nextContext || nextContext.service !== service || nextContext.frequency !== frequency) return false;
+      const owner = getAtcPresenceOwner({
+        icao: session.icao, service: aiPresenceService(service), frequency: frequency
+      });
+      if (owner) {
+        state.aiPanelMode = 'human';
+        setAiPilotPanelStatus('Human ' + service + ' controller active · ' + (owner.callsign || owner.controllerId) + '.', 'human');
+        state.aiDepartureSession = null;
+        return true;
+      }
+
+      if (service === 'TOWER') session.phase = 'tower';
+      else if (service === 'DEPARTURE') session.phase = 'departure';
+      else if (service === 'CONTROL') session.phase = 'control';
+
+      const flightPlan = getLocalAiFlightPlanData(
+        service === 'DEPARTURE' || service === 'CONTROL' ? session.nextWaypointIndex : null
+      );
+      const result = await sendProactiveAiPanelRequest(proactiveIntent, pilotMessage, { flightPlan: flightPlan });
+      if (!result.ok) {
+        setAiPilotPanelStatus('Automatic ' + service + ' handoff completed, but the next instruction was not delivered. ' + result.reason, 'warn');
+      }
+      if (service === 'CONTROL') {
+        stopAiDepartureSession('Departure phase complete · flight plan handed over to Control.');
+      }
+      return result.ok;
+    } finally {
+      session.transitioning = false;
+    }
+  }
+
+  function stopAiDepartureSession(reason = '') {
+    state.aiDepartureSession = null;
+    if (reason && PAGE_MODE === 'sim') setAiPilotPanelStatus(reason, 'ok');
+  }
+
+  async function advanceAiDepartureSession() {
+    const session = state.aiDepartureSession;
+    if (!session || session.transitioning || state.aiDepartureProactiveInFlight || PAGE_MODE !== 'sim') return;
+    if (Date.now() >= session.expiresAt) {
+      stopAiDepartureSession('Automatic departure assistance session expired.');
+      return;
+    }
+    const context = state.aiPilotAirportContext;
+    if (!context || context.icao !== session.icao) return;
+    const frequency = getNativeCom1Frequency();
+    if (!frequency || context.frequency !== frequency) return;
+    if (frequency !== session.frequency) {
+      const matched = (context.airport?.frequencies || []).find(item => normalizeComFrequency(item.frequency) === frequency);
+      const matchedService = String(matched?.service || '').toUpperCase();
+      if (session.phase === 'taxi' && matchedService === 'TOWER') {
+        session.service = 'TOWER';
+        session.frequency = frequency;
+        session.phase = 'tower';
+        await sendProactiveAiPanelRequest('departure_tower', 'Tower, request departure sequence runway ' + session.runway + '.');
+      } else if (session.phase === 'tower' && matchedService === 'DEPARTURE') {
+        session.service = 'DEPARTURE';
+        session.frequency = frequency;
+        session.phase = 'departure';
+        await sendProactiveAiPanelRequest(
+          'departure_initial',
+          'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.',
+          { flightPlan: getLocalAiFlightPlanData(session.nextWaypointIndex) }
+        );
+      } else {
+        stopAiDepartureSession();
+        return;
+      }
+    }
+
+    const owner = getAtcPresenceOwner({
+      icao: session.icao, service: aiPresenceService(context.service), frequency: frequency
+    });
+    if (owner) {
+      stopAiDepartureSession('Human ' + context.service + ' controller has taken over the departure.');
+      return;
+    }
+
+    const aircraft = getLocalAiAircraftData();
+    if (!aircraft || !Number.isFinite(aircraft.altitudeFt)) return;
+    const flightPlan = getLocalAiFlightPlanData();
+    const signature = flightPlanSignature(flightPlan);
+    if (flightPlan.available && session.planSignature && signature !== session.planSignature) {
+      if (session.phase === 'taxi' || session.phase === 'partial-stop') {
+        stopAiDepartureSession('Flight plan changed during Ground taxi. Request a fresh charted route.');
+        return;
+      }
+      session.planSignature = signature;
+      session.nextWaypointIndex = nextFlightPlanWaypointIndex(flightPlan, Math.max(
+        flightPlan.waypoints.findIndex(wp => wp.type === 'DPT'), Number(flightPlan.activeIndex || 0) - 1
+      ));
+    }
+
+    const elevationRaw = context.airport?.elevationFt ?? context.airportLocation?.elevationFt ?? 0;
+    const elevation = Number(elevationRaw);
+    const heightAboveAirport = Number(aircraft.altitudeFt) - (Number.isFinite(elevation) ? elevation : 0);
+    const onGround = isAiAircraftConfirmedOnAirportGround(aircraft, context);
+    const distanceFromAirport = validAirportPoint(context.airportLocation)
+      ? haversineNm(aircraft.lat, aircraft.lon, Number(context.airportLocation.lat), Number(context.airportLocation.lon))
+      : Number(context.distanceNm);
+
+    if (session.phase === 'taxi') {
+      if (!onGround && heightAboveAirport > 80 && Number(aircraft.speedKnots || 0) > 35) {
+        const firstService = session.departureFrequency ? 'DEPARTURE' : (session.controlFrequency ? 'CONTROL' : '');
+        if (!firstService) {
+          stopAiDepartureSession('Takeoff detected · no Departure or Control frequency is listed at this airport.');
+          return;
+        }
+        const intent = firstService === 'DEPARTURE' ? 'departure_initial' : 'departure_control';
+        const text = firstService === 'DEPARTURE'
+          ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
+          : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.';
+        await switchAiDepartureService(session, firstService, intent, text);
+        return;
+      }
+      if (validAirportPoint(session.destinationPoint)
+          && haversineNm(aircraft.lat, aircraft.lon, session.destinationPoint.lat, session.destinationPoint.lon) <= 0.12) {
+        if (session.groundRoute.routeLevel !== 'complete') {
+          session.phase = 'partial-stop';
+          setAiPilotPanelStatus('Partial taxi route endpoint reached · remain there; no charted holding point is available.', 'warn');
+          return;
+        }
+        await switchAiDepartureService(
+          session, 'TOWER', 'departure_tower',
+          'Tower, request departure sequence runway ' + session.runway + '.'
+        );
+      }
+      return;
+    }
+
+    if (session.phase === 'partial-stop') {
+      if (!onGround) {
+        stopAiDepartureSession('Aircraft left the partial Ground route. Automatic departure guidance stopped.');
+      }
+      return;
+    }
+
+    if (session.phase === 'tower') {
+      if (!onGround && heightAboveAirport > 80 && Number(aircraft.speedKnots || 0) > 35) {
+        const targetService = session.departureFrequency ? 'DEPARTURE' : (session.controlFrequency ? 'CONTROL' : '');
+        if (!targetService) {
+          stopAiDepartureSession('Takeoff detected · no Departure or Control frequency is listed at this airport.');
+          return;
+        }
+        const intent = targetService === 'DEPARTURE' ? 'departure_initial' : 'departure_control';
+        const text = targetService === 'DEPARTURE'
+          ? 'Departure, provide the initial vector and altitude target toward the next waypoint in my active GeoFS flight plan.'
+          : 'Control, continue the active GeoFS flight plan with the next useful route-following vector.';
+        await switchAiDepartureService(session, targetService, intent, text);
+      }
+      return;
+    }
+
+    if (session.phase === 'departure') {
+      if ((Number.isFinite(distanceFromAirport) && distanceFromAirport >= 20 && heightAboveAirport >= 3000)
+          || heightAboveAirport >= 10000) {
+        if (session.controlFrequency) {
+          await switchAiDepartureService(
+            session, 'CONTROL', 'departure_control',
+            'Control, departure phase complete. Continue my active GeoFS flight plan from the next waypoint.'
+          );
+        } else {
+          stopAiDepartureSession('Departure phase complete · no Control frequency is listed; remain with Departure.');
+        }
+        return;
+      }
+      const target = flightPlan.waypoints?.[session.nextWaypointIndex];
+      if (target && validAirportPoint(target)
+          && haversineNm(aircraft.lat, aircraft.lon, target.lat, target.lon) <= 1.5) {
+        const nextIndex = nextFlightPlanWaypointIndex(flightPlan, session.nextWaypointIndex);
+        if (nextIndex >= 0) {
+          const reachedWaypoint = target;
+          session.nextWaypointIndex = nextIndex;
+          await sendProactiveAiPanelRequest(
+            'departure_waypoint',
+            'Departure, I am reaching waypoint ' + (reachedWaypoint.ident || reachedWaypoint.type || 'the next waypoint')
+              + '. Give the next heading and altitude/speed target along my active GeoFS flight plan.',
+            { flightPlan: getLocalAiFlightPlanData(nextIndex) }
+          );
+        } else {
+          session.nextWaypointIndex = -1;
+        }
+      }
+    }
+  }
+
   function startAiPilotContextMonitor() {
     if (PAGE_MODE !== 'sim') return;
     state.aiPilotManualIcao = '';
