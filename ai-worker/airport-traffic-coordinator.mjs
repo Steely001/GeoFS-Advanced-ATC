@@ -176,7 +176,10 @@ export class GeoFSAirportTrafficCoordinator {
         }
       }
       const previousOwn = state.tracks['pilot:' + pilotId];
-      if (ownTrack) state.tracks[ownTrack.key] = ownTrack;
+      if (ownTrack) {
+        ownTrack.updatedAt = Math.max(now, Number(previousOwn?.updatedAt || 0) + 1);
+        state.tracks[ownTrack.key] = ownTrack;
+      }
       if (heartbeat) {
         if (ownTrack) {
           for (const active of Object.values(state.active)) {
