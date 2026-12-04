@@ -13,7 +13,7 @@
   'use strict';
 
   if (window.top !== window.self) return;
-  if (window.__GEOFS_ATC_DESK_V23__ || window.__GEOFS_ATC_DESK_V24__ || window.__GEOFS_ATC_DESK_V25__ || window.__GEOFS_ATC_DESK_V26__ || window.__GEOFS_ATC_DESK_V27__ || window.__GEOFS_ATC_DESK_V28__ || window.__GEOFS_ATC_DESK_V29__ || window.__GEOFS_ATC_DESK_V30__ || window.__GEOFS_ATC_DESK_V31__ || window.__GEOFS_ATC_DESK_V32__ || window.__GEOFS_ATC_DESK_V33__ || window.__GEOFS_ATC_DESK_V34__ || window.__GEOFS_ATC_DESK_V35__ || window.__GEOFS_ATC_DESK_V36__ || window.__GEOFS_ATC_DESK_V37__ || window.__GEOFS_ATC_DESK_V38__ || window.__GEOFS_ATC_DESK_V39__ || window.__GEOFS_ATC_DESK_V40__ || window.__GEOFS_ATC_DESK_V41__ || window.__GEOFS_ATC_DESK_V42__ || window.__GEOFS_ATC_DESK_V43__ || window.__GEOFS_ATC_DESK_V44__ || window.__GEOFS_ATC_DESK_V45__ || window.__GEOFS_ATC_DESK_V46__ || window.__GEOFS_ATC_DESK_V47__ || window.__GEOFS_ATC_DESK_V48__ || window.__GEOFS_ATC_DESK_V49__ || window.__GEOFS_ATC_DESK_V410__ || window.__GEOFS_ATC_DESK_V411__ || window.__GEOFS_ATC_DESK_V412__ || window.__GEOFS_ATC_DESK_V413__ || window.__GEOFS_ATC_DESK_V414__ || window.__GEOFS_ATC_DESK_V415__ || window.__GEOFS_ATC_DESK_V416__ || window.__GEOFS_ATC_DESK_V417__ || window.__GEOFS_ATC_DESK_V418__ || window.__GEOFS_ATC_DESK_V419__ || window.__GEOFS_ATC_DESK_V420__ || window.__GEOFS_ATC_DESK_V421__ || window.__GEOFS_ATC_DESK_V422__ || window.__GEOFS_ATC_DESK_V423__ || window.__GEOFS_ATC_DESK_V424__ || window.__GEOFS_ATC_DESK_V425__ || window.__GEOFS_ATC_DESK_V426__ || window.__GEOFS_ATC_DESK_V4261__ || window.__GEOFS_ATC_DESK_V4262__ || window.__GEOFS_ATC_DESK_V4263__ || window.__GEOFS_ATC_DESK_V4264__ || window.__GEOFS_ATC_DESK_V4265__ || window.__GEOFS_ATC_DESK_V4270__ || window.__GEOFS_ATC_DESK_V4280__ || window.__GEOFS_ATC_DESK_V4281__ || window.__GEOFS_ATC_DESK_V4282__ || window.__GEOFS_ATC_DESK_V4290__ || window.__GEOFS_ATC_DESK_V4291__ || window.__GEOFS_ATC_DESK_V4292__ || window.__GEOFS_ATC_DESK_V4300__) {
+  if (window.__GEOFS_ATC_DESK_V4300__) {
     console.error('[GeoFS ATC Desk 4.30.0] An older or duplicate GeoFS ATC Desk version is still active. Disable older copies in Tampermonkey and fully reload GeoFS.');
     return;
   }
@@ -3950,7 +3950,7 @@
       const reply = clean(rawStep?.reply).slice(0, 180);
       const heading = reply.match(/\b(?:heading|vector)\s*(?:to\s*)?(\d{1,3})\b/i);
       const altitude = reply.match(/\b(?:climb|descend|maintain|altitude)\s*(?:to|at|of)?\s*(\d{3,5})\s*(?:ft|feet)?\b/i);
-      if (!Number.isFinite(triggerDistanceNm) || triggerDistanceNm < 0.8
+      if (!Number.isFinite(triggerDistanceNm) || triggerDistanceNm < 0.8 || triggerDistanceNm > 40
           || triggerDistanceNm >= previousDistanceNm - 0.8
           || triggerDistanceNm >= measuredDistanceNm - 0.8
           || !reply || reply.length < 12 || !heading || Number(heading[1]) > 359) return null;
@@ -3964,7 +3964,7 @@
       previousHeading = nextHeading;
       previousAltitude = nextAltitude;
     }
-    return steps.length >= 2 ? { runway, threshold: { lat: Number(threshold.lat), lon: Number(threshold.lon) }, steps } : null;
+    return steps.length >= 2 ? { runway, threshold: { lat: Number(threshold.lat), lon: Number(threshold.lon) }, initialDistanceNm: measuredDistanceNm, steps } : null;
   }
 
   function startApproachVectorSession(plan, stationContext, aircraft, recipientId, currentDistanceNm, initialReply) {
@@ -3987,7 +3987,7 @@
       threshold: validated.threshold,
       steps: validated.steps,
       nextStepIndex: 0,
-      initialDistanceNm: Number(currentDistanceNm),
+      initialDistanceNm: validated.initialDistanceNm,
       expiresAt: Date.now() + APPROACH_VECTOR_SESSION_TTL_MS
     };
     state.approachVectorTimer = window.setInterval(() => {
@@ -4007,7 +4007,10 @@
       stopApproachVectorSession('Approach vector sequence expired.');
       return;
     }
-    if (getNativeCom1Frequency() !== session.frequency
+    const station = state.aiPilotAirportContext;
+    if ((station?.icao && station.icao !== session.icao)
+        || (station?.frequency && normalizeComFrequency(station.frequency) !== session.frequency)
+        || getNativeCom1Frequency() !== session.frequency
         || !getLocalAiRecipientIds().includes(session.recipientId)) {
       stopApproachVectorSession();
       return;
@@ -4037,7 +4040,7 @@
     }
 
     const step = session.steps[session.nextStepIndex];
-    if (!step || distanceNm > step.triggerDistanceNm) return;
+    if (!step || distanceNm > step.triggerDistanceNm || Date.now() < Number(session.retryAfterAt || 0)) return;
 
     state.approachVectorBusy = true;
     try {
@@ -4054,9 +4057,11 @@
         true
       );
       if (!delivery.ok) {
-        setAiPilotPanelStatus('Approach update could not be delivered: ' + delivery.error, 'warn');
+        session.retryAfterAt = Date.now() + 5000;
+        setAiPilotPanelStatus('Approach update could not be delivered; retrying shortly.', 'warn');
         return;
       }
+      session.retryAfterAt = 0;
       session.nextStepIndex++;
       if (session.nextStepIndex >= session.steps.length) {
         stopApproachVectorSession('Approach vector sequence completed · runway ' + session.runway + '.');
@@ -4739,7 +4744,9 @@
       appendAiPilotPanelMessage(`AI ${service}`, message, frequency, 'assistant');
       setAiPilotPanelStatus(normalizedResult.decision === 'human_required'
         ? `AI ${service} has handed this request to a human-controller workflow · ${icao}.`
-        : `AI ${service} · private conversation active · ${icao}`, normalizedResult.decision === 'human_required' ? 'wait' : 'ok');
+        : (state.approachVectorSession
+          ? `Approach vectoring active · runway ${state.approachVectorSession.runway} · automatic updates armed.`
+          : `AI ${service} · private conversation active · ${icao}`), normalizedResult.decision === 'human_required' ? 'wait' : 'ok');
       if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
         enqueueVirtualComSpeech(message, frequency, `AI ${service}`, false, true);
       }
@@ -7918,7 +7925,7 @@
   }, { once: true });
 
   start().catch(error => {
-    console.error('[GeoFS ATC Desk 4.28.2] Startup failed:', error);
+    console.error('[GeoFS ATC Desk 4.30.0] Startup failed:', error);
     setStatus(`Startup failed: ${clean(error?.message || error)}`, 'error');
   });
 })();
