@@ -2657,11 +2657,13 @@
     }
     const distanceNm = haversineNm(aircraft.lat, aircraft.lon, Number(airportPoint.lat), Number(airportPoint.lon));
     const groundMovementRequest = /\b(?:taxi|taxiway|push\s?back|pushback|startup|start[- ]?up)\b/i.test(body);
+    const mapStationContext = { airportLocation: airportPoint, airport };
+    const mapGroundConfirmed = isAiAircraftConfirmedOnAirportGround(aircraft, mapStationContext);
     if (service === 'GROUND' && (distanceNm > AI_ATC_MAX_GROUND_RANGE_NM || aircraft.altitudeFt > 2500
-        || (groundMovementRequest && aircraft.onGround !== true))) {
-      await panelReply(groundMovementRequest && aircraft.onGround !== true
+        || (groundMovementRequest && !mapGroundConfirmed))) {
+      await panelReply(groundMovementRequest && !mapGroundConfirmed
         ? 'Ground cannot issue taxi or pushback instructions while you are airborne. Request taxi again after landing.'
-        : 'AI Ground is available only near the selected airport. Check the Live Map position and retry.', 'AI', false);
+        : 'AI Ground is available only near the selected airport. Check the aircraft position and retry.', 'AI', false);
       return;
     }
     if (service === 'TOWER' && (distanceNm > AI_ATC_MAX_TOWER_RANGE_NM || aircraft.altitudeFt > 12000)) {
@@ -2684,7 +2686,7 @@
         altitudeFt: Math.round(aircraft.altitudeFt),
         speedKnots: aircraft.speedKnots == null ? null : Math.round(aircraft.speedKnots),
         heading: aircraft.heading == null ? null : Math.round(aircraft.heading),
-        onGround: aircraft.onGround === true
+        onGround: mapGroundConfirmed
       },
       distanceFromAirportNm: Number(distanceNm.toFixed(2)),
       airport,
@@ -2716,7 +2718,8 @@
         return;
       }
       let message;
-      if (result.decision === 'ignore') message = 'Please clarify your request or provide the missing airport, stand or runway information.';
+      if (result.groundBlocked === true) message = clean(result.reply || 'Remain clear of the taxi route while airborne. Request taxi after landing.');
+      else if (result.decision === 'ignore') message = 'Please clarify your request or provide the missing airport, stand or runway information.';
       else if (result.decision === 'human_required') message = `This request requires a human ${service} controller. AI will not provide this instruction.`;
       else message = aiPilotReplyText(service, callsign || aircraft.callsign, result, groundRoute, body);
       if (!message || message.length > 220) return;
@@ -3926,7 +3929,8 @@
   // multiplayer user cache. It is not a real-world surveillance source and
   // must never be treated as operational separation assurance.
   function isAiAircraftConfirmedOnAirportGround(aircraft, stationContext) {
-    if (aircraft?.onGround !== true || !Number.isFinite(Number(aircraft.altitudeFt))) return false;
+    if (aircraft?.onGround !== true || aircraft.altitudeFt == null || aircraft.altitudeFt === ''
+        || !Number.isFinite(Number(aircraft.altitudeFt))) return false;
     const elevationCandidates = [
       stationContext?.airportLocation?.elevationFt,
       stationContext?.airport?.elevationFt
