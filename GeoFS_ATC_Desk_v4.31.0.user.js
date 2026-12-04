@@ -110,7 +110,7 @@
   const AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000;
   const AI_AIRPORT_COORDINATION_TIMEOUT_MS = 7000;
   const AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS = 60000;
-  const AI_TRAFFIC_VECTOR_COOLDOWN_MS = 5 * 60 * 1000;
+  const AI_TRAFFIC_VECTOR_COOLDOWN_MS = 60 * 1000;
   const AI_PRIVATE_MESSAGE_TTL_MS = 30000;
   const AI_PRIVATE_RECONNECT_INITIAL_MS = 2000;
   const AI_PRIVATE_RECONNECT_MAX_MS = 15000;
@@ -4558,13 +4558,14 @@
         if (context.service === 'APPROACH') {
           if (conflicts.length) {
             if (state.aiApproachTrafficConflict) state.aiApproachTrafficConflict.clearCount = 0;
-            const lastVectorAt = Number(state.aiTrafficVectorLastIssuedAt.get(context.icao) || 0);
+            const other = clean(conflicts[0].callsign || 'converging traffic').slice(0, 24);
+            const vectorKey = context.icao + ':' + other;
+            const lastVectorAt = Number(state.aiTrafficVectorLastIssuedAt.get(vectorKey) || 0);
             if (now - lastVectorAt >= AI_TRAFFIC_VECTOR_COOLDOWN_MS && !state.aiTrafficVectorInFlight) {
               const runway = state.approachVectorSession?.runway
                 || deriveFlightPlanDepartureRunway(flightPlan, context.chart, 'DST');
-              state.aiApproachTrafficConflict = { active: true, runway: runway, clearCount: 0 };
+              state.aiApproachTrafficConflict = { active: true, runway: runway, callsign: other, clearCount: 0 };
               if (state.approachVectorSession) stopApproachVectorSession();
-              const other = clean(conflicts[0].callsign || 'converging traffic').slice(0, 24);
               const convergence = Number.isFinite(Number(conflicts[0].seconds)) && Number(conflicts[0].seconds) > 0
                 ? ' within about ' + Math.round(conflicts[0].seconds) + ' seconds' : '';
               const vectorResult = await sendProactiveAiPanelRequest(
@@ -4573,7 +4574,7 @@
                   + '. Preserve my active flight plan and destination; give a clear heading instruction.',
                 { flightPlan: flightPlan }
               );
-              state.aiTrafficVectorLastIssuedAt.set(context.icao, now);
+              state.aiTrafficVectorLastIssuedAt.set(vectorKey, now);
               if (!vectorResult.ok) {
                 const message = ('Approach traffic conflict with ' + other + convergence
                   + '. A new avoidance heading could not be confirmed from current game tracks; maintain the present flight-plan leg while Approach rechecks.').slice(0, 210);
@@ -4597,7 +4598,11 @@
                   + runway + ' and rejoin my active flight plan.',
                 { flightPlan: flightPlan }
               );
-              if (resumeResult.ok) state.aiApproachTrafficConflict = null;
+              if (resumeResult.ok) {
+                const priorKey = context.icao + ':' + clean(state.aiApproachTrafficConflict.callsign || '');
+                state.aiTrafficVectorLastIssuedAt.delete(priorKey);
+                state.aiApproachTrafficConflict = null;
+              }
             } else if (state.aiApproachTrafficConflict.clearCount >= 2 && !runway) {
               state.aiApproachTrafficConflict = null;
             }
