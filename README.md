@@ -363,7 +363,7 @@ The AI uses the active route to preserve the pilot's destination, select the nex
 
 ### Continuous departure support (4.31.0)
 
-When COM1 is tuned to Ground, the aircraft is positively confirmed on the ground, an active GeoFS flight plan contains a usable departure waypoint, and the airport chart provides a connected taxi route, the client starts a local departure session:
+When COM1 is tuned to Ground, the aircraft is positively confirmed on the ground, and the airport chart provides a connected taxi route, the client starts a local departure session. It prefers a usable DPT waypoint from the active GeoFS flight plan; when no plan is loaded, it may use a clear METAR wind direction and charted runway geometry to select a departure runway. If neither source supports a clear runway choice, it asks for one confirmation:
 
 1. **Ground:** sends the chart-derived taxi route automatically. A complete route ends at a charted holding point. A partial route ends at a charted taxiway node; the session stops there and does not imply runway entry.
 2. **Tower:** on reaching a charted holding point, the client automatically tunes the published Tower frequency and joins the shared departure sequence. Tower reports sequence status and keeps the aircraft holding short. It does not issue takeoff clearance automatically; the pilot must explicitly request the simulated takeoff operation.
