@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.2.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.30.0.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -87,6 +87,26 @@ assert.match(source, /state\.aiPilotPreferredStationIcao/,
 
 assert.match(source, /sendAiAirportCoordinationHeartbeat/,
   'The simulator must periodically send lightweight traffic updates to the airport coordinator');
+assert.match(source, /function validateClientApproachPlan\(plan, airport, aircraft, distanceNm, initialReply\)/,
+  'Approach follow-on vectors must be validated against a charted runway and current aircraft position');
+assert.match(source, /APPROACH_VECTOR_MONITOR_MS = 1000/,
+  'Approach vector schedules must be checked locally without repeated model requests');
+assert.match(source, /async function advanceApproachVectorSession\(\)/,
+  'Approach must automatically deliver each scheduled vector when its distance trigger is reached');
+assert.match(source, /deliverAiPanelMessage\([\s\S]*?session\.frequency[\s\S]*?step\.reply/,
+  'Automatic Approach updates must use the existing private radio delivery channel');
+assert.match(source, /state\.approachVectorSession[\s\S]*?result\.approachPlan/,
+  'A validated plan returned by the Worker must start a local automatic vector session');
+assert.match(source, /getAtcPresenceOwner\([\s\S]*?aiPresenceService\('APPROACH'\)/,
+  'Automatic vectors must stop when a human Approach controller takes over');
+assert.match(source, /APPROACH_VECTOR_SESSION_TTL_MS/,
+  'Approach sessions must have a finite lifetime');
+assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?state\.aiPanelLastFrequency = frequency/,
+  'A COM frequency change must cancel the previous Approach schedule');
+assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?stopAiPrivateChannel\(\)/,
+  'Approach session timers must be cleared when the userscript unloads');
+assert.match(source, /workerBuild !== '4\.30\.0'/,
+  'The pilot client must require the matching Worker build before enabling the new plan contract');
 assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
   'Coordination telemetry must not run on the Live Map refresh cycle');
 assert.match(source, /getAiApiUrl\('\/v1\/telemetry'\)/,
