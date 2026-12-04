@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.31.1.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.32.0.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -93,9 +93,15 @@ assert.match(source, /function validateClientApproachPlan\(plan, airport, aircra
   'Approach follow-on vectors must be validated against a charted runway and current aircraft position');
 assert.match(source, /APPROACH_VECTOR_MONITOR_MS = 1000/,
   'Approach vector schedules must be checked locally without repeated model requests');
+assert.match(source, /const target = destinationPoint\([\s\S]*?session\.approachBearing \+ 180[\s\S]*?step\.targetDistanceNm[\s\S]*?const liveHeading = target[\s\S]*?initialBearingDegrees\(aircraft\.lat, aircraft\.lon/,
+  'Every scheduled Approach vector must be recalculated from the live aircraft position on the approach side of the threshold');
+assert.match(source, /approachPlan\.initialTargetDistanceNm[\s\S]*?targetDistanceNm/,
+  'Approach schedules must contain distance targets rather than static model-generated headings');
+assert.match(source, /filter\(item => \{[\s\S]*?UNKNOWN[\s\S]*?\}\)\.slice\(0, 3\)/,
+  'Unidentified multiplayer tracks must not create visible Approach conflict alerts');
 assert.match(source, /async function advanceApproachVectorSession\(\)/,
   'Approach must automatically deliver each scheduled vector when its distance trigger is reached');
-assert.match(source, /deliverAiPanelMessage\([\s\S]*?session\.frequency[\s\S]*?step\.reply/,
+assert.match(source, /deliverAiPanelMessage\([\s\S]*?session\.frequency[\s\S]*?stepReply/,
   'Automatic Approach updates must use the existing private radio delivery channel');
 assert.match(source, /state\.approachVectorSession[\s\S]*?result\.approachPlan/,
   'A validated plan returned by the Worker must start a local automatic vector session');
@@ -107,7 +113,7 @@ assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?state\.aiPanelLastFr
   'A COM frequency change must cancel the previous Approach schedule');
 assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?stopAiPrivateChannel\(\)/,
   'Approach session timers must be cleared when the userscript unloads');
-assert.match(source, /workerBuild !== '4\.31\.1'/,
+assert.match(source, /workerBuild !== '4\.32\.0'/,
   'The pilot client must require the matching Worker build before enabling the new plan contract');
 assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
   'Coordination telemetry must not run on the Live Map refresh cycle');
@@ -153,6 +159,6 @@ assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
   'A partial taxi route must stop short instead of implying a runway holding point');
 assert.match(source, /flightPlanSignature\(flightPlan\)/,
   'Changes to the active flight plan must be detected during the departure session');
-assert.match(source, /workerBuild !== '4\.31\.1'/,
+assert.match(source, /workerBuild !== '4\.32\.0'/,
   'The userscript must require the matching 4.31.1 Worker build');
 console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
