@@ -334,7 +334,7 @@ export class GeoFSAirportTrafficCoordinator {
         .sort((a, b) => Number(a.requestedAt) - Number(b.requestedAt))
         .slice(0, MAX_QUEUE_PER_RUNWAY)
         .map((item, index) => ({
-          position: index + 1, callsign: item.callsign, kind: item.kind, requestedAt: item.requestedAt
+          position: index + 1, callsign: item.callsign, kind: item.kind, runway: item.runway, requestedAt: item.requestedAt
         })) : [];
       const groupedSequences = new Map();
       for (const item of Object.values(state.requests)) {
