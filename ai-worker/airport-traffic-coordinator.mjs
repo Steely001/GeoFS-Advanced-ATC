@@ -351,6 +351,9 @@ export class GeoFSAirportTrafficCoordinator {
         .map((item, index) => ({
           position: index + 1, callsign: item.callsign, kind: item.kind, runway: item.runway, requestedAt: item.requestedAt
         })) : [];
+      queueLength = queue.length;
+      const ownQueueIndex = queue.findIndex(item => item.pilotId === pilotId);
+      queuePosition = ownQueueIndex >= 0 ? ownQueueIndex + 1 : null;
       const groupedSequences = new Map();
       for (const item of Object.values(state.requests)) {
         const groupKey = item.runwayGroup || item.runway;
