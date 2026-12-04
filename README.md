@@ -527,4 +527,4 @@ AI-generated replies do **not** use GeoFS multiplayer chat. The simulator-side A
 
 Human ATC transmissions are unchanged: human controller messages continue to use the normal frequency-wide COM/chat path. Pilot requests are still detected from the existing frequency-tagged GeoFS pilot chat messages; those pilot-originated messages may remain visible in chat. This change suppresses **AI outbound replies**, not pilot-originated requests or human ATC messages.
 
-The current AI integration requires Worker 4.30.0, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the new `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.30.0.md](AI_ATC_SETUP_v4.30.0.md).
+The current AI integration requires Worker 4.30.0, the existing `AI_PRIVATE_CHANNEL` binding and `v2` migration, plus the existing `AIRPORT_TRAFFIC_COORDINATOR` binding and `v3` migration. See [AI_ATC_SETUP_v4.30.0.md](AI_ATC_SETUP_v4.30.0.md).
