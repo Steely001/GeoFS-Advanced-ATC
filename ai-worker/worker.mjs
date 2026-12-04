@@ -184,6 +184,7 @@ function validatePayload(input) {
     radiusNm: Number.isFinite(Number(trafficIn.radiusNm)) ? Math.max(0, Math.min(50, Number(trafficIn.radiusNm))) : 0,
     players: Array.isArray(trafficIn.players) ? trafficIn.players.slice(0, 24).map(player => ({
       callsign: cleanText(player?.callsign || 'UNKNOWN', 24),
+      onGround: player?.onGround === true,
       lat: player?.lat != null && Number.isFinite(Number(player.lat)) && Math.abs(Number(player.lat)) <= 90 ? Number(player.lat) : null,
       lon: player?.lon != null && Number.isFinite(Number(player.lon)) && Math.abs(Number(player.lon)) <= 180 ? Number(player.lon) : null,
       altitudeFt: player?.altitudeFt != null && Number.isFinite(Number(player.altitudeFt)) ? Math.max(-2000, Math.min(80000, Number(player.altitudeFt))) : null,
@@ -448,7 +449,7 @@ function assessGeoFsRunway(payload, runwayIdent) {
   for (const traffic of payload.trafficSnapshot.players || []) {
     const projection = pointToRunwaySegment(traffic, geometry);
     if (!projection) continue;
-    if (projection.t >= -0.015 && projection.t <= 1.015 && projection.distanceNm <= runwaySurfaceBufferNm) {
+    if (traffic.onGround === true && projection.t >= -0.015 && projection.t <= 1.015 && projection.distanceNm <= runwaySurfaceBufferNm) {
       return { status: 'occupied', reason: 'multiplayer_traffic_on_runway_surface', callsign: traffic.callsign };
     }
     if (projection.t >= -0.10 && projection.t <= 1.10 && projection.distanceNm <= nearbyBufferNm) {
