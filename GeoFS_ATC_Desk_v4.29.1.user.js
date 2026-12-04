@@ -14,7 +14,7 @@
 
   if (window.top !== window.self) return;
   if (window.__GEOFS_ATC_DESK_V23__ || window.__GEOFS_ATC_DESK_V24__ || window.__GEOFS_ATC_DESK_V25__ || window.__GEOFS_ATC_DESK_V26__ || window.__GEOFS_ATC_DESK_V27__ || window.__GEOFS_ATC_DESK_V28__ || window.__GEOFS_ATC_DESK_V29__ || window.__GEOFS_ATC_DESK_V30__ || window.__GEOFS_ATC_DESK_V31__ || window.__GEOFS_ATC_DESK_V32__ || window.__GEOFS_ATC_DESK_V33__ || window.__GEOFS_ATC_DESK_V34__ || window.__GEOFS_ATC_DESK_V35__ || window.__GEOFS_ATC_DESK_V36__ || window.__GEOFS_ATC_DESK_V37__ || window.__GEOFS_ATC_DESK_V38__ || window.__GEOFS_ATC_DESK_V39__ || window.__GEOFS_ATC_DESK_V40__ || window.__GEOFS_ATC_DESK_V41__ || window.__GEOFS_ATC_DESK_V42__ || window.__GEOFS_ATC_DESK_V43__ || window.__GEOFS_ATC_DESK_V44__ || window.__GEOFS_ATC_DESK_V45__ || window.__GEOFS_ATC_DESK_V46__ || window.__GEOFS_ATC_DESK_V47__ || window.__GEOFS_ATC_DESK_V48__ || window.__GEOFS_ATC_DESK_V49__ || window.__GEOFS_ATC_DESK_V410__ || window.__GEOFS_ATC_DESK_V411__ || window.__GEOFS_ATC_DESK_V412__ || window.__GEOFS_ATC_DESK_V413__ || window.__GEOFS_ATC_DESK_V414__ || window.__GEOFS_ATC_DESK_V415__ || window.__GEOFS_ATC_DESK_V416__ || window.__GEOFS_ATC_DESK_V417__ || window.__GEOFS_ATC_DESK_V418__ || window.__GEOFS_ATC_DESK_V419__ || window.__GEOFS_ATC_DESK_V420__ || window.__GEOFS_ATC_DESK_V421__ || window.__GEOFS_ATC_DESK_V422__ || window.__GEOFS_ATC_DESK_V423__ || window.__GEOFS_ATC_DESK_V424__ || window.__GEOFS_ATC_DESK_V425__ || window.__GEOFS_ATC_DESK_V426__ || window.__GEOFS_ATC_DESK_V4261__ || window.__GEOFS_ATC_DESK_V4262__ || window.__GEOFS_ATC_DESK_V4263__ || window.__GEOFS_ATC_DESK_V4264__ || window.__GEOFS_ATC_DESK_V4265__ || window.__GEOFS_ATC_DESK_V4270__ || window.__GEOFS_ATC_DESK_V4280__ || window.__GEOFS_ATC_DESK_V4281__ || window.__GEOFS_ATC_DESK_V4282__ || window.__GEOFS_ATC_DESK_V4290__ || window.__GEOFS_ATC_DESK_V4291__) {
-    console.error('[GeoFS ATC Desk 4.29.1] An older or duplicate version (2.3–4.28.3) is still active. Disable older copies in Tampermonkey and fully reload GeoFS.');
+    console.error('[GeoFS ATC Desk 4.29.1] An older or duplicate GeoFS ATC Desk version is still active. Disable older copies in Tampermonkey and fully reload GeoFS.');
     return;
   }
   window.__GEOFS_ATC_DESK_V4261__ = true; // blocks the previous 4.26.1 build
@@ -319,6 +319,8 @@
     aiPilotAirportContextPromise: null,
     aiPilotAirportContextAt: 0,
     aiPilotAirportContextTimer: null,
+    aiPilotAirportFrequencyDirectory: null,
+    aiPilotAirportFrequencyDirectoryPromise: null,
     aiAirportCoordinationTimer: null,
     aiAirportCoordinationInFlight: false,
     aiAirportCoordinationLastAlert: new Map(),
@@ -2651,8 +2653,12 @@
       return;
     }
     const distanceNm = haversineNm(aircraft.lat, aircraft.lon, Number(airportPoint.lat), Number(airportPoint.lon));
-    if (service === 'GROUND' && (distanceNm > AI_ATC_MAX_GROUND_RANGE_NM || aircraft.altitudeFt > 2500 || aircraft.onGround !== true)) {
-      await panelReply('AI Ground taxi and pushback are available only when GeoFS confirms ground contact near the selected airport. Contact an airborne service while in flight.', 'AI', false);
+    const groundMovementRequest = /\b(?:taxi|taxiway|push\s?back|pushback|startup|start[- ]?up)\b/i.test(body);
+    if (service === 'GROUND' && (distanceNm > AI_ATC_MAX_GROUND_RANGE_NM || aircraft.altitudeFt > 2500
+        || (groundMovementRequest && aircraft.onGround !== true))) {
+      await panelReply(groundMovementRequest && aircraft.onGround !== true
+        ? 'AI Ground cannot issue taxi or pushback instructions while you are airborne. Contact Ground again after GeoFS confirms ground contact.'
+        : 'AI Ground is available only near the selected airport. Check the Live Map position and retry.', 'AI', false);
       return;
     }
     if (service === 'TOWER' && (distanceNm > AI_ATC_MAX_TOWER_RANGE_NM || aircraft.altitudeFt > 12000)) {
@@ -3679,12 +3685,88 @@
     refreshAiPilotPanelControls();
   }
 
+  async function loadAiPilotAirportFrequencyDirectory(icaoOverride = '', force = false) {
+    if (PAGE_MODE !== 'sim') return null;
+    const requestedIcao = clean(icaoOverride || state.aiPilotManualIcao
+      || state.aiPilotAirportContext?.icao || document.getElementById('gaf426-ai-icao')?.value || '')
+      .toUpperCase();
+    const cached = state.aiPilotAirportFrequencyDirectory;
+    if (!force && cached && (!requestedIcao || cached.icao === requestedIcao)
+        && Date.now() - cached.loadedAt < 300000) return cached;
+    if (state.aiPilotAirportFrequencyDirectoryPromise) {
+      if (!requestedIcao || state.aiPilotAirportFrequencyDirectoryPromise.icao === requestedIcao) {
+        return state.aiPilotAirportFrequencyDirectoryPromise.promise;
+      }
+    }
+
+    const promise = (async () => {
+      const [frequencyDb, airportLocations] = await Promise.all([
+        fetchAirportFrequencyDatabase(), fetchAiAirportLocationDatabase()
+      ]);
+      let airport = requestedIcao ? airportLocations.get(requestedIcao) || null : null;
+      let selectedIcao = requestedIcao;
+      let distanceNm = null;
+      if (!selectedIcao) {
+        const aircraft = getLocalAiAircraftData();
+        if (aircraft) {
+          const candidates = [];
+          for (const [icao, channels] of frequencyDb) {
+            const supported = (channels || []).filter(item =>
+              AI_ATC_SUPPORTED_SERVICES.has(String(item?.service || '').toUpperCase())
+              && normalizeComFrequency(item?.frequency || ''));
+            if (!supported.length) continue;
+            const location = airportLocations.get(icao);
+            if (!location) continue;
+            const distance = haversineNm(aircraft.lat, aircraft.lon, location.lat, location.lon);
+            if (Number.isFinite(distance) && distance <= 30) {
+              candidates.push({ icao, airport: location, distanceNm: distance });
+            }
+          }
+          candidates.sort((a, b) => a.distanceNm - b.distanceNm || a.icao.localeCompare(b.icao));
+          if (candidates.length) {
+            selectedIcao = candidates[0].icao;
+            airport = candidates[0].airport;
+            distanceNm = candidates[0].distanceNm;
+          }
+        }
+      }
+      if (!selectedIcao) {
+        state.aiPilotAirportFrequencyDirectory = null;
+        refreshAiPilotPanelControls();
+        return null;
+      }
+      const items = (frequencyDb.get(selectedIcao) || []).filter(item =>
+        AI_ATC_SUPPORTED_SERVICES.has(String(item?.service || '').toUpperCase())
+        && normalizeComFrequency(item?.frequency || ''));
+      const directory = {
+        icao: selectedIcao,
+        name: clean(airport?.name || selectedIcao).slice(0, 100),
+        distanceNm: Number.isFinite(distanceNm) ? distanceNm : null,
+        items,
+        loadedAt: Date.now()
+      };
+      state.aiPilotAirportFrequencyDirectory = directory;
+      state.airportFrequencyIcao = selectedIcao;
+      const airportInput = document.getElementById('gaf426-ai-icao');
+      if (airportInput && !airportInput.value) airportInput.value = selectedIcao;
+      refreshAiPilotPanelControls();
+      return directory;
+    })();
+    state.aiPilotAirportFrequencyDirectoryPromise = { icao: requestedIcao, promise };
+    try { return await promise; }
+    finally {
+      if (state.aiPilotAirportFrequencyDirectoryPromise?.promise === promise) {
+        state.aiPilotAirportFrequencyDirectoryPromise = null;
+      }
+    }
+  }
+
   function renderAiPilotAirportFrequencyDirectory() {
     const root = document.getElementById('gaf426-ai-frequency-list');
     if (!root) return;
     root.replaceChildren();
 
-    const context = state.aiPilotAirportContext;
+    const context = state.aiPilotAirportFrequencyDirectory;
     const heading = document.createElement('div');
     heading.className = 'gaf426-ai-frequency-heading';
     heading.textContent = context
@@ -3692,17 +3774,13 @@
       : 'AIRPORT FREQUENCIES';
     root.appendChild(heading);
 
-    const frequencies = Array.isArray(context?.airport?.frequencies)
-      ? context.airport.frequencies.filter(item =>
-          AI_ATC_SUPPORTED_SERVICES.has(String(item?.service || '').toUpperCase())
-          && normalizeComFrequency(item?.frequency || ''))
-      : [];
+    const frequencies = Array.isArray(context?.items) ? context.items : [];
     if (!context || !frequencies.length) {
       const empty = document.createElement('div');
       empty.className = 'gaf426-ai-frequency-empty';
       empty.textContent = context
         ? 'No supported frequencies are listed for this airport.'
-        : 'Identify an airport by tuning a listed COM1 channel.';
+        : 'Looking for the nearest airport, or enter its ICAO above.';
       root.appendChild(empty);
       return;
     }
@@ -4035,6 +4113,13 @@
       };
       state.aiPilotAirportContext = context;
       state.aiPilotAirportContextAt = Date.now();
+      state.aiPilotAirportFrequencyDirectory = {
+        icao: found.icao,
+        name: airport.name,
+        distanceNm: found.distanceNm,
+        items: airport.frequencies || [],
+        loadedAt: Date.now()
+      };
       state.airportFrequencyIcao = found.icao;
       try { localStorage.setItem('gaf20-last-airport-icao', found.icao); } catch (_) {}
       const airportInput = document.getElementById('gaf426-ai-icao');
@@ -4086,11 +4171,23 @@
       return;
     }
     state.aiPilotManualIcao = icao;
+    state.aiPilotPreferredStationIcao = icao;
     state.aiPilotAirportContext = null;
     state.aiPilotAirportContextAt = 0;
+    state.aiPilotAirportFrequencyDirectory = null;
     try { localStorage.setItem('gaf20-last-airport-icao', icao); } catch (_) {}
-    setAiPilotPanelStatus(`Using ${icao} as the airport reference · checking COM1 frequency…`, 'wait');
-    await refreshAiPilotStationContext(true);
+    setAiPilotPanelStatus(`Loading published frequencies for ${icao}…`, 'wait');
+    const directory = await loadAiPilotAirportFrequencyDirectory(icao, true);
+    if (!directory || !directory.items.length) {
+      setAiPilotPanelStatus(`No supported frequencies are listed for ${icao} in the airport frequency database.`, 'error');
+      return;
+    }
+    const currentFrequency = getNativeCom1Frequency();
+    if (currentFrequency && directory.items.some(item => normalizeComFrequency(item.frequency) === currentFrequency)) {
+      await refreshAiPilotStationContext(true, icao);
+    } else {
+      setAiPilotPanelStatus(`${icao} frequencies loaded. Select a service below to tune COM1.`, 'ok');
+    }
   }
 
   async function sendAiAirportCoordinationHeartbeat() {
@@ -4668,6 +4765,7 @@
     if (state.virtualComVoiceStatus) setVirtualComVoiceUiStatus(state.virtualComVoiceStatus.message, state.virtualComVoiceStatus.kind);
     updateAiPilotPanelFrequency(getNativeCom1Frequency());
     setAiPilotPanelStatus('Connecting and detecting the airport from the aircraft position…', 'wait');
+    void loadAiPilotAirportFrequencyDirectory();
     refreshAiPilotPanel();
   }
 
