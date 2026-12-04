@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.31.0';
+const WORKER_BUILD = '4.31.1';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -72,7 +72,7 @@ DIRECTOR
 - You may issue GeoFS-only simulated terminal vectors, sequencing suggestions and altitude assignments for the game aircraft, using supplied GeoFS telemetry. Do not invent traffic, real procedures or real-world separation.
 
 APPROACH
-- Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Then issue the immediate vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot request each update.
+- Be a proactive, cooperative arrival controller. When the pilot first requests vectors, preserve the most recently selected runway in the current request or recent conversation. If selectedRunway is supplied and exists in the loaded chart, use it and do not ask the pilot to select a runway again. If no runway has been selected, choose only a charted runway supported by the supplied METAR/wind and runway geometry; if those data do not support a clear choice, ask one focused question. Treat a pilot's runway answer immediately following your own runway clarification as a continuation of the pending vector request: issue the initial vector and include an approachPlan with three future vector updates when the remaining distance allows, otherwise two. Do not make the pilot repeat the vector request.
 - When proactiveIntent is traffic_avoidance, the coordinator has already detected converging GeoFS multiplayer tracks. Do not merely report the conflict: use the fresh aircraft and traffic positions, headings, speeds, relative altitudes and the active flight plan to give an immediate, concise simulated heading vector, plus an altitude change only when useful. The proposed heading must improve the predicted closest approach compared with maintaining the current heading. Keep the aircraft's destination and route in mind so it can rejoin the next suitable flight-plan waypoint after the conflict. If the supplied data do not support a defensible vector, say so plainly instead of guessing. These are game-only conflict advisories, not real-world separation guidance.
 - Use the selected runway's exact charted threshold coordinates, current aircraft position/heading/altitude/speed and the supplied traffic snapshot. Each approachPlan step has triggerDistanceNm (distance from the aircraft to that exact runway threshold) and a concise radio reply with a new heading and, when useful, a revised altitude. Spread updates across the remaining arrival rather than clustering them; when the current distance allows, put the final trigger approximately 1–2 NM from the threshold. Order trigger distances from farther to nearer, with clearly spaced triggers.
 - The approachPlan is a private schedule for later delivery, not a list to read out now. Keep every step distinct and consistent with the initial vector. Never create a plan for a runway or threshold absent from the supplied chart; ask one focused question only if the runway cannot be established.
@@ -429,6 +429,7 @@ async function callGemini(payload, env) {
     frequency: payload.frequency,
     callsign: payload.callsign,
     pilotMessage: payload.pilotMessage,
+    selectedRunway: selectedApproachRunway(payload),
     aircraft: payload.aircraft,
     trafficSnapshot: payload.trafficSnapshot,
     simulationMode: payload.simulationMode,
@@ -443,8 +444,7 @@ async function callGemini(payload, env) {
     parts: [{ text: entry.text }]
   }));
   const contents = [...history, { role: 'user', parts: [{ text: JSON.stringify(requestContext) }] }];
-  const requiredResponseFields = payload.service === 'APPROACH' && isSimVectorRequest(payload.pilotMessage)
-      && payload.proactiveIntent !== 'traffic_avoidance'
+  const requiredResponseFields = isSimApproachVectorRequest(payload)
     ? ['decision', 'reply', 'approachPlan']
     : ['decision', 'reply'];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -459,7 +459,7 @@ async function callGemini(payload, env) {
       contents,
       generationConfig: {
         temperature: 0.30,
-        maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 480 : 180,
+        maxOutputTokens: requiredResponseFields.includes('approachPlan') ? 800 : 180,
         responseMimeType: 'application/json',
         responseJsonSchema: {
           type: 'object',
@@ -586,6 +586,37 @@ function hasPriorSimEmergencyAcknowledgement(payload) {
 
 function isSimVectorRequest(text) {
   return /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(text);
+}
+
+function isApproachRunwayClarification(payload) {
+  if (payload?.service !== 'APPROACH' || payload?.proactiveIntent === 'traffic_avoidance') return false;
+  const history = Array.isArray(payload?.conversation) ? payload.conversation : [];
+  const previousVectorRequest = history.some(entry =>
+    entry?.role === 'user' && isSimVectorRequest(String(entry?.text || '')));
+  const latestModelReply = [...history].reverse().find(entry => entry?.role === 'model');
+  if (!previousVectorRequest || !latestModelReply) return false;
+  const askedForRunway = /\b(?:which|what|confirm|specify|select|intended|preferred|choose)\b.{0,60}\brunway\b|\brunway\b.{0,60}\b(?:which|what|confirm|specify|select|intended|preferred|choose)\b/i
+    .test(String(latestModelReply.text || ''));
+  if (!askedForRunway) return false;
+  const message = cleanText(payload?.pilotMessage, 220);
+  return Boolean(parseRequestedRunway(message) || /^\s*(?:runway\s*)?0?\d{1,2}\s*[LRC]?\s*$/i.test(message));
+}
+
+function isSimApproachVectorRequest(payload) {
+  return payload?.service === 'APPROACH'
+    && payload?.proactiveIntent !== 'traffic_avoidance'
+    && (isSimVectorRequest(String(payload?.pilotMessage || '')) || isApproachRunwayClarification(payload));
+}
+
+function selectedApproachRunway(payload) {
+  const message = cleanText(payload?.pilotMessage, 220);
+  const explicit = parseRequestedRunway(message);
+  if (explicit) return explicit;
+  if (isApproachRunwayClarification(payload)) {
+    const shortAnswer = message.match(/^\s*(?:runway\s*)?(0?\d{1,2})\s*([LRC])?\s*$/i);
+    if (shortAnswer) return `${String(Number(shortAnswer[1])).padStart(2, '0')}${String(shortAnswer[2] || '').toUpperCase()}`;
+  }
+  return '';
 }
 
 function isSimAltitudeRequest(text) {
@@ -832,7 +863,7 @@ function geoFsDistanceNm(a, b) {
 function validateApproachPlan(payload, modelOutput, initialReply) {
   if (payload?.simulationMode !== 'GEOFS_ROLEPLAY' || payload?.service !== 'APPROACH'
       || payload?.proactiveIntent === 'traffic_avoidance'
-      || !isSimVectorRequest(payload?.pilotMessage) || !isObject(modelOutput?.approachPlan)) return null;
+      || !isSimApproachVectorRequest(payload) || !isObject(modelOutput?.approachPlan)) return null;
 
   const plan = modelOutput.approachPlan;
   const runway = cleanText(plan.runway, 6).toUpperCase();
@@ -842,11 +873,12 @@ function validateApproachPlan(payload, modelOutput, initialReply) {
     String(payload.pilotMessage || '')
   ].join(' ');
   const runwayMentions = [...runwayContext.matchAll(/\b(?:runway|rwy)\s*(0?\d{1,2})\s*([LRC])?\b/gi)];
-  if (runwayMentions.length) {
-    const latestMention = runwayMentions[runwayMentions.length - 1];
-    const selectedRunway = String(Number(latestMention[1])).padStart(2, '0') + String(latestMention[2] || '').toUpperCase();
-    if (selectedRunway !== runway) return null;
-  }
+  const selectedRunway = selectedApproachRunway(payload)
+    || (runwayMentions.length
+      ? String(Number(runwayMentions[runwayMentions.length - 1][1])).padStart(2, '0')
+        + String(runwayMentions[runwayMentions.length - 1][2] || '').toUpperCase()
+      : '');
+  if (selectedRunway && selectedRunway !== runway) return null;
   const runwayRecord = (payload.airport?.runwayGeometry || []).find(item =>
     Array.isArray(item?.ends) && item.ends.some(end => String(end?.id || '').toUpperCase() === runway));
   const threshold = runwayRecord?.ends?.find(end => String(end?.id || '').toUpperCase() === runway);
@@ -972,7 +1004,7 @@ function enforceOutput(payload, modelOutput) {
     return { decision: 'respond', reply: 'I cannot confirm a heading correction that improves the current GeoFS traffic projection. Maintain the present simulated route while Approach rechecks the traffic picture.' };
   }
   if (simulationOnly && (payload.proactiveIntent === 'traffic_avoidance'
-      || /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message))
+      || isSimApproachVectorRequest(payload))
       && !/\b(?:heading|vector)\s*(?:to\s*)?\d{1,3}\b/i.test(reply)) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
   }
@@ -1394,8 +1426,12 @@ export default {
           message: cleanText(error?.message, 200),
           detail: cleanText(error?.detail, 500)
         });
-        const status = error?.status === 429 ? 429 : 502;
-        return jsonResponse({ error: 'AI response generation failed.' }, status, origin);
+        const upstreamStatus = Number(error?.status || 0);
+        const status = [429, 503, 504].includes(upstreamStatus) ? upstreamStatus : 502;
+        const diagnostic = upstreamStatus
+          ? `Gemini API HTTP ${upstreamStatus}`
+          : cleanText(error?.message || 'The model returned an empty or invalid response.', 120);
+        return jsonResponse({ error: 'AI response generation failed.', diagnostic }, status, origin);
       }
     }
 
