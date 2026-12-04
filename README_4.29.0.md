@@ -8,7 +8,7 @@ This release adds shared per-airport traffic coordination to the private AI ATC 
 
 - A SQLite-backed Durable Object stores traffic tracks, departure/arrival queue entries and temporary runway-operation locks for each ICAO airport.
 - Pilots can join a departure queue through Tower or an arrival queue through Approach, Director or Tower by stating the runway.
-- Departure and arrival requests use one first-requested sequence per runway, so the order remains consistent across clients.
+- Departure and arrival requests use one first-requested sequence per physical runway. Reciprocal directions such as 09L and 27R share the same queue and runway-operation lock, while each pilot still sees the requested direction.
 - A runway slot is shared: departure operations release after a fresh airborne state; arrival operations remain active after touchdown until the aircraft is confirmed clear of the runway segment.
 - Fresh multiplayer tracks are checked for in-game converging traffic. The Worker can hold a simulated runway request when the game telemetry predicts a conflict.
 - Simulator clients send a lightweight telemetry heartbeat every 10 seconds. It does not call Gemini and does not change the Live Map refresh cycle.
