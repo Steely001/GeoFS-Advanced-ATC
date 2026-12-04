@@ -3,7 +3,7 @@ export { GeoFSAirportTrafficCoordinator };
 
 const ALLOWED_ORIGIN = 'https://beta.geo-fs.com';
 const SERVICE_NAME = 'geofs-atc-ai';
-const WORKER_BUILD = '4.29.1';
+const WORKER_BUILD = '4.29.2';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLY_CHARS = 180;
@@ -29,7 +29,11 @@ const AI_SYSTEM_INSTRUCTION = `You are the multi-service ATC role-play system fo
 ABSOLUTE SCOPE: GEOFS GAME SIMULATION ONLY. You may issue simulated game clearances, taxi/runway instructions, vectors, altitude assignments, squawk codes, traffic advisories, handoffs and role-play emergency acknowledgements only for the in-game scenario described in the supplied GeoFS telemetry. You are not a real controller, your messages have no real-world validity, and must never be presented as real instructions.
 Return only the JSON object requested by the response schema.
 
-GLOBAL SIMULATION RULES
+PLAYER-FACING RADIO STYLE
+- Never mention GeoFS, a simulator, a game, simulation, role-play, training, or disclaimers in a pilot-facing reply. Do not explain that an instruction is simulated or that the aircraft is in a game. Speak naturally as the assigned service, using concise radio wording.
+- Never expose internal checks, validation rules, software limits, telemetry sources, or implementation details. Give the relevant instruction or a short operational reason only.
+
+INTERNAL OPERATION RULES
 - Do not use a product or system prefix in replies; begin naturally with the pilot callsign when appropriate.
 - The service field determines your role. Stay within that service's GeoFS role.
 - Use only the supplied airport chart, runway geometry, listed airport frequencies, METAR, aircraft telemetry, recent conversation, GeoFS multiplayer traffic snapshot and the shared airport coordination state. Never invent observed traffic, runway occupancy, weather, QNH, chart nodes, taxiways, stands, frequencies or airport facts.
@@ -93,7 +97,20 @@ function corsHeaders(origin) {
   return { ...CORS_BASE, 'Access-Control-Allow-Origin': ALLOWED_ORIGIN };
 }
 
+function sanitizePilotFacingReply(value) {
+  return cleanText(value, MAX_REPLY_CHARS)
+    .replace(/\b(?:GeoFS|simulated|simulation|simulator|gameplay|in-game|game|role-play|roleplay)\b/gi, '')
+    .replace(/\b(?:in|for)\s+this\s+(?:session|scenario)\b/gi, '')
+    .replace(/\bthis\s+is\s+not\s+real\s+emergency\s+support\b/gi, '')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function jsonResponse(body, status, origin) {
+  if (isObject(body) && typeof body.reply === 'string') {
+    body = { ...body, reply: sanitizePilotFacingReply(body.reply) };
+  }
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -150,6 +167,8 @@ function validatePayload(input) {
   const airport = {
     icao,
     name: cleanText(airportIn.name || icao, 100),
+    elevationFt: airportIn.elevationFt != null && Number.isFinite(Number(airportIn.elevationFt))
+      ? Math.max(-2000, Math.min(30000, Number(airportIn.elevationFt))) : null,
     runways: Array.isArray(airportIn.runways) ? airportIn.runways.map(v => cleanText(v, 6)).filter(v => /^[0-9]{1,2}[LRC]?$/i.test(v)).slice(0, 40) : [],
     taxiways: Array.isArray(airportIn.taxiways) ? airportIn.taxiways.map(v => cleanText(v, 12).toUpperCase()).filter(Boolean).slice(0, 50) : [],
     gates: Array.isArray(airportIn.gates) ? airportIn.gates.map(v => cleanText(v, 16)).filter(Boolean).slice(0, 40) : [],
@@ -259,8 +278,25 @@ function isOrdinaryGroundTaxiRequest(text) {
 }
 
 function isGroundTaxiMovementRequest(text) {
-  return /\b(?:request\s+(?:a\s+)?taxi|request\s+to\s+taxi|taxi\s+(?:to|via)\b|push\s?back|pushback|request\s+(?:engine\s+)?startup|startup)\b/i.test(text)
+  return /\b(?:taxi|taxiway|push\s?back|pushback|startup|start[- ]?up)\b/i.test(text)
     && !needsHumanEmergency(text) && !needsHumanGroundRunwayOperation(text);
+}
+
+function isAircraftConfirmedOnAirportGround(payload) {
+  const aircraft = payload?.aircraft;
+  if (aircraft?.onGround !== true || !Number.isFinite(Number(aircraft.altitudeFt))) return false;
+  const rawElevation = payload?.airport?.elevationFt;
+  const elevationFt = rawElevation == null || rawElevation === '' ? NaN : Number(rawElevation);
+  if (Number.isFinite(elevationFt) && Math.abs(Number(aircraft.altitudeFt) - elevationFt) > 150) return false;
+  return true;
+}
+
+function geoFsGroundMovementBlockReply(payload) {
+  return {
+    decision: 'respond',
+    groundBlocked: true,
+    reply: `${payload.callsign || 'Aircraft'}, remain clear of the taxi route while airborne. Request taxi after landing.`
+  };
 }
 
 function safeFallback(service, payload) {
@@ -295,20 +331,20 @@ function safeFallback(service, payload) {
       : `${call}the ${airport} chart has no usable stand/gate list. Please check the airport diagram or use a human controller.`;
   }
   if (service === 'CLEARANCE') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can prepare a simulated flight release. Provide destination, aircraft, game route and requested altitude.`
-    : `${call}I can prepare a GeoFS flight brief, not issue a clearance. Provide destination, aircraft, VFR/IFR and requested cruise altitude.`;
+    ? `${payload.callsign}, I can prepare your flight clearance. Provide destination, aircraft, route and requested altitude.`
+    : `${call}I can prepare a flight brief. Provide destination, aircraft, VFR/IFR and requested cruise altitude.`;
   if (service === 'TOWER') return `${call}${airport} information is available from the loaded chart${metarAvailable ? ' and METAR' : ', but METAR is unavailable'}. Ask for runways or weather details.`;
   if (service === 'DIRECTOR') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can provide a simulated terminal vector and game altitude assignment. Confirm destination or runway.`
+    ? `${payload.callsign}, I can provide an arrival vector and altitude assignment. Confirm destination or runway.`
     : `${call}I can provide an arrival information brief from the available airport data.`;
   if (service === 'APPROACH') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can provide a simulated arrival vector and game altitude assignment. Confirm destination or runway.`
+    ? `${payload.callsign}, I can provide an arrival vector and altitude assignment. Confirm destination or runway.`
     : `${call}I can provide an arrival information brief from the airport chart and METAR. Please confirm destination and intended runway.`;
   if (service === 'DEPARTURE') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can provide a simulated departure vector and game altitude assignment. Provide destination and planned game route.`
+    ? `${payload.callsign}, I can provide a departure vector and altitude assignment. Provide destination and planned route.`
     : `${call}I can summarize the supplied airport and METAR information. Please provide your destination and planned route for a GeoFS departure brief.`;
   if (service === 'CONTROL') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can provide simulated en-route vectors, altitude assignments and service handoffs. Provide destination and planned game route.`
+    ? `${payload.callsign}, I can provide en-route vectors, altitude assignments and service handoffs. Provide destination and planned route.`
     : `${call}I can discuss your supplied GeoFS route and aircraft data. Please provide your destination and planned route; I cannot invent waypoints or vectors.`;
   if (service === 'ATIS') return metarAvailable
     ? `${call}${airport} airport information is being summarized from the supplied METAR. Ask for wind, visibility or QNH.`
@@ -320,7 +356,7 @@ function safeFallback(service, payload) {
     ? `${call}I can summarize the supplied airport and METAR information for ${airport}. What detail do you need?`
     : `${call}I can provide airport information for ${airport}, but no current METAR is supplied.`;
   if (service === 'CTAF' || service === 'UNICOM') return payload.simulationMode === 'GEOFS_ROLEPLAY'
-    ? `${payload.callsign}, I can report the multiplayer snapshot and help compose a game position-and-intentions broadcast. Ask for traffic.`
+    ? `${payload.callsign}, I can report nearby traffic and help compose a position-and-intentions call. Ask for traffic.`
     : `${call}I can help compose a position-and-intentions broadcast using your own position and intentions. I cannot confirm other traffic or runway status.`;
   return `${call}please clarify what information you need from ${service} at ${airport}.`;
 }
@@ -485,12 +521,12 @@ function getSimulationRunwayIntent(message, service = '') {
 }
 
 function geoFsSimEmergencyReply(payload) {
-  return `${payload.callsign}, simulated emergency acknowledged. Priority mode is active in this GeoFS session. State the in-game issue and intended airport; this is not real emergency support.`;
+  return `${payload.callsign}, emergency priority noted. State the situation and intended airport.`;
 }
 
 function hasPriorSimEmergencyAcknowledgement(payload) {
   return Array.isArray(payload.conversation) && payload.conversation.some(entry =>
-    entry?.role === 'model' && /simulated emergency acknowledged|priority mode is active/i.test(entry.text || '')
+    entry?.role === 'model' && /simulated emergency acknowledged|priority mode is active|emergency priority noted/i.test(entry.text || '')
   );
 }
 
@@ -565,21 +601,21 @@ function geoFsSimRunwayReply(payload, intent, coordination = null) {
     return { decision: 'respond', reply: `${payload.callsign}, landing clearance is not applicable while you are already on the ground.` };
   }
   if (['line_up', 'cross', 'enter', 'vacate'].includes(intent) && payload.aircraft?.onGround !== true) {
-    return { decision: 'respond', reply: 'runway surface operations require the aircraft to report ground contact in this GeoFS scenario.' };
+    return { decision: 'respond', reply: 'Runway surface operations require confirmed ground contact.' };
   }
   const assessment = assessGeoFsRunway(payload, runway);
   if (coordination?.available && ['takeoff', 'landing', 'line_up'].includes(intent) && coordination.operationAllowed === false) {
     if (coordination.blockReason === 'sequence_full') return { decision: 'respond', reply: `${payload.callsign}, the runway sequence is currently full. Hold position and try again shortly.` };
     if (coordination.blockReason === 'traffic_conflict') {
       const traffic = coordination.conflicts?.[0]?.callsign || 'nearby traffic';
-      return { decision: 'respond', reply: `${payload.callsign}, GeoFS traffic conflict with ${traffic}. Hold position and coordinate with Approach.` };
+      return { decision: 'respond', reply: `${payload.callsign}, traffic conflict with ${traffic}. Hold position and coordinate with Approach.` };
     }
     if (coordination.blockReason === 'sequence_queue') {
       const kind = intent === 'landing' ? 'arrival' : 'departure';
       return { decision: 'respond', reply: `${payload.callsign}, number ${coordination.queuePosition || 2} in the ${kind} sequence for runway ${runway}. Hold position.` };
     }
     if (coordination.blockReason === 'runway_occupied') return { decision: 'respond', reply: `${payload.callsign}, runway ${runway} is occupied by ${coordination.runwayOccupiedBy || 'another aircraft'}. Hold position.` };
-    if (coordination.blockReason === 'runway_operation_in_progress') return { decision: 'respond', reply: `${payload.callsign}, another simulated runway operation is in progress on ${runway}. Hold position.` };
+    if (coordination.blockReason === 'runway_operation_in_progress') return { decision: 'respond', reply: `${payload.callsign}, another runway operation is in progress on ${runway}. Hold position.` };
     if (coordination.blockReason === 'departure_requires_ground_state') return { decision: 'respond', reply: `${payload.callsign}, takeoff sequencing requires confirmed ground position.` };
     if (coordination.blockReason === 'arrival_requires_airborne_state') return { decision: 'respond', reply: `${payload.callsign}, landing sequencing requires confirmed airborne status.` };
     return { decision: 'respond', reply: `${payload.callsign}, hold position while the airport sequence is checked.` };
@@ -694,13 +730,18 @@ function enforceOutput(payload, modelOutput) {
   const simulationOnly = payload.simulationMode === 'GEOFS_ROLEPLAY';
 
   if (simulationOnly && isSimVectorRequest(message) && !['APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `simulated heading/vector requests belong to Approach, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: 'Heading and vector requests are handled by Approach, Departure or Control. Tune the listed service.' };
   }
   if (simulationOnly && isSimAltitudeRequest(message) && !['CLEARANCE', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `simulated altitude assignments belong to Clearance, Approach, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: 'Altitude assignments are handled by Clearance, Approach, Director, Departure or Control. Tune the listed service.' };
   }
   if (simulationOnly && isSimSquawkRequest(message) && !['CLEARANCE', 'DEPARTURE', 'CONTROL'].includes(service)) {
-    return { decision: 'respond', reply: `simulated squawk assignment belongs to Clearance, Departure or Control. Tune the listed service.` };
+    return { decision: 'respond', reply: 'Squawk assignments are handled by Clearance, Departure or Control. Tune the listed service.' };
+  }
+
+  if (simulationOnly && service === 'GROUND' && isGroundTaxiMovementRequest(message)
+      && !isAircraftConfirmedOnAirportGround(payload)) {
+    return geoFsGroundMovementBlockReply(payload);
   }
 
   if (simulationOnly && needsHumanEmergency(message) && !hasPriorSimEmergencyAcknowledgement(payload)) {
@@ -723,8 +764,8 @@ function enforceOutput(payload, modelOutput) {
   if (ordinaryTaxiRouteRequest && payload.groundRoute.routeVerified
       && ['complete', 'partial'].includes(payload.groundRoute.routeLevel)) {
     return { decision: 'respond', reply: payload.groundRoute.routeLevel === 'partial'
-      ? 'a partial chart-derived taxi route is available; follow the stop instruction in the GeoFS panel.'
-      : 'a complete chart-derived taxi route to the charted holding point is available; follow the stop instruction in the GeoFS panel.' };
+      ? 'a partial chart-derived taxi route is available; stop at the end of the listed route.'
+      : 'a chart-derived taxi route to the listed holding point is available.' };
   }
   if (ordinaryTaxiRouteRequest && !payload.groundRoute.routeVerified) {
     return { decision: 'respond', reply: safeFallback(service, payload) };
@@ -742,21 +783,21 @@ function enforceOutput(payload, modelOutput) {
     if (replyRunwayIntent) {
       // A model reply must never originate a runway operation. The pilot's
       // explicit request is handled deterministically earlier in this function.
-      return { decision: 'respond', reply: 'I will only process a simulated runway operation when you explicitly request it in this GeoFS session.' };
+      return { decision: 'respond', reply: 'Please clarify the operation you are requesting.' };
     }
     if (/\b(?:heading|vector|turn left|turn right)\b/i.test(reply) && !['APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `simulated heading/vector instructions are not available through ${service}. Use Approach, Departure or Control.` };
+      return { decision: 'respond', reply: `Heading and vector instructions are not handled by ${service}. Use Approach, Departure or Control.` };
     }
     if (/\b(?:climb|descend|maintain altitude|assigned altitude|flight level)\b/i.test(reply) && !['CLEARANCE', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `simulated altitude assignments are not available through ${service}. Use Clearance, Approach, Departure or Control.` };
+      return { decision: 'respond', reply: `Altitude assignments are not handled by ${service}. Use Clearance, Approach, Departure or Control.` };
     }
     if (/\bsquawk\s+\d{4}\b/i.test(reply) && !['CLEARANCE', 'DEPARTURE', 'CONTROL'].includes(service)) {
-      return { decision: 'respond', reply: `simulated squawk assignments are not available through ${service}. Use Clearance, Departure or Control.` };
+      return { decision: 'respond', reply: `Squawk assignments are not handled by ${service}. Use Clearance, Departure or Control.` };
     }
   }
 
   if (simulationOnly && !validateSimInstructionText(payload, reply)) {
-    return { decision: 'respond', reply: 'I cannot validate that simulated instruction from the current GeoFS data. Please narrow the request or ask for a different game instruction.' };
+    return { decision: 'respond', reply: 'I cannot confirm that instruction from the current aircraft and airport information. Please clarify the request.' };
   }
   if (simulationOnly && /\b(?:vector|vectors|heading|fly heading|turn left|turn right)\b/i.test(message)
       && !/\b(?:heading|vector)\s*(?:to\s*)?\d{1,3}\b/i.test(reply)) {
@@ -1128,11 +1169,8 @@ export default {
         }
         if (checked.value.service === 'GROUND'
             && isGroundTaxiMovementRequest(checked.value.pilotMessage)
-            && checked.value.aircraft.onGround !== true) {
-          return jsonResponse({
-            ok: true, ...requestMeta, decision: 'respond',
-            reply: `${checked.value.callsign}, you are airborne. Ground taxi and pushback instructions are available after landing and confirmed ground contact.`
-          }, 200, origin);
+            && !isAircraftConfirmedOnAirportGround(checked.value)) {
+          return jsonResponse({ ok: true, ...requestMeta, ...geoFsGroundMovementBlockReply(checked.value) }, 200, origin);
         }
         const simRunwayIntent = getSimulationRunwayIntent(checked.value.pilotMessage, checked.value.service);
         const coordination = await updateAirportTrafficCoordinator(env, checked.value, simRunwayIntent);
