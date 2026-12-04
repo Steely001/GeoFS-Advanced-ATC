@@ -4065,7 +4065,7 @@
     if (!step || distanceNm > step.triggerDistanceNm || Date.now() < Number(session.retryAfterAt || 0)) return;
 
     const target = destinationPoint(
-      session.threshold.lat, session.threshold.lon, session.approachBearing, step.targetDistanceNm
+      session.threshold.lat, session.threshold.lon, (session.approachBearing + 180) % 360, step.targetDistanceNm
     );
     const liveHeading = target
       ? initialBearingDegrees(aircraft.lat, aircraft.lon, target.lat, target.lon)
