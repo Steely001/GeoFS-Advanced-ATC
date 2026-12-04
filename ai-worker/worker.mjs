@@ -873,7 +873,7 @@ function enforceOutput(payload, modelOutput) {
   if (simulationOnly) {
     const runwayIntent = getSimulationRunwayIntent(message, service);
     if (runwayIntent) return geoFsSimRunwayReply(payload, runwayIntent);
-    if (/\b(?:traffic|separation|nearby aircraft|other aircraft)\b/i.test(message)) {
+    if (payload.proactiveIntent !== 'traffic_avoidance' && /\b(?:traffic|separation|nearby aircraft|other aircraft)\b/i.test(message)) {
       return { decision: 'respond', reply: geoFsSimTrafficReply(payload) };
     }
   } else if (needsHumanEmergency(message) || needsHumanRunwayOperation(message)) {
