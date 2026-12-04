@@ -339,6 +339,26 @@ for (const [index, pilotMessage] of [
   assert.doesNotMatch(json.reply, /(?:cleared for takeoff|cleared to land)/i);
 }
 
+// An aircraft flying over a runway is a traffic caution, not runway-surface occupancy.
+{
+  const { status, json } = await call('/v1/request', {
+    requestId: 'sim-takeoff-airborne-over-runway', icao: 'KSEA', airportName: 'Seattle Tacoma',
+    service: 'TOWER', frequency: '119.900', pilotId: 'pilot123', callsign: 'N123AB',
+    simulationMode: 'GEOFS_ROLEPLAY',
+    pilotMessage: 'Tower, request takeoff clearance runway 09L.', conversation: [],
+    aircraft: { type: 'C172', lat: 47.45, lon: -122.3, altitudeFt: 0, speedKnots: 0, heading: 90, onGround: true },
+    distanceFromAirportNm: 1,
+    airport: { icao: 'KSEA', name: 'Seattle Tacoma', runways: ['09L'], taxiways: [], gates: [], holdingPoints: [], metar: '',
+      runwayGeometry: [{ widthM: 45, ends: [{ id: '09L', lat: 47.45, lon: -122.31 }, { id: '27R', lat: 47.45, lon: -122.29 }] }] },
+    trafficSnapshot: { available: true, observedAt: Date.now(), source: 'GeoFS multiplayer user cache', radiusNm: 20,
+      players: [{ callsign: 'AIRBORNE', lat: 47.45, lon: -122.3001, altitudeFt: 1000, onGround: false }] },
+    groundRoute: { routeVerified: false }
+  });
+  assert.equal(status, 200);
+  assert.match(json.reply, /cleared for takeoff/i);
+  assert.doesNotMatch(json.reply, /runway 09L is occupied/i);
+}
+
 // Missing traffic data or runway geometry does not create a gameplay dead-end or leak internal diagnostics.
 {
   const { status, json } = await call('/v1/request', {
