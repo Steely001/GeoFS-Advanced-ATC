@@ -2714,7 +2714,7 @@
       // A human who takes over while Gemini is processing always wins.
       if (!isLocalAiHost(icao) || getAtcPresenceOwner(station)) {
         const owner = getAtcPresenceOwner(station);
-        if (owner) await panelReply(`HUMAN ${service} ACTIVE · ${owner.callsign || owner.controllerId}. Continue through the normal GeoFS multiplayer chat.`, 'HUMAN', false);
+        if (owner) await panelReply(`HUMAN ${service} ACTIVE · ${owner.callsign || owner.controllerId}. Continue through the normal multiplayer chat.`, 'HUMAN', false);
         return;
       }
       let message;
@@ -4178,7 +4178,7 @@
       if (state.aiPanelMode !== 'human' || state.aiPanelHumanOwnerKey !== ownerKey) {
         state.aiPanelMode = 'human';
         state.aiPanelHumanOwnerKey = ownerKey;
-        setAiPilotPanelStatus(`HUMAN ${context.service} ACTIVE · ${owner.callsign || owner.controllerId}. Use the normal GeoFS multiplayer chat.`, 'human');
+        setAiPilotPanelStatus(`HUMAN ${context.service} ACTIVE · ${owner.callsign || owner.controllerId}. Use the normal multiplayer chat.`, 'human');
       }
     } else if (state.aiPanelMode === 'human') {
       state.aiPanelMode = 'ai';
@@ -4259,7 +4259,7 @@
           altitudeFt: Number.isFinite(Number(aircraft.altitudeFt)) ? Math.round(aircraft.altitudeFt) : null,
           speedKnots: aircraft.speedKnots == null ? null : Math.round(aircraft.speedKnots),
           heading: aircraft.heading == null ? null : Math.round(aircraft.heading),
-          onGround: aircraft.onGround === true
+          onGround: isAiAircraftConfirmedOnAirportGround(aircraft, context),
         },
         trafficSnapshot: getGeoFsSimulationTrafficSnapshot(aircraft),
         distanceFromAirportNm: Number(distanceNm.toFixed(2)),
@@ -4286,7 +4286,7 @@
           const convergence = Number.isFinite(Number(conflict.seconds)) && Number(conflict.seconds) > 0
             ? ' within about ' + Math.round(conflict.seconds) + ' seconds' : '';
           const controlPosition = ['TOWER', 'GROUND'].includes(context.service) ? 'Tower' : 'Approach';
-          const message = ('GeoFS traffic conflict alert with ' + other + convergence
+          const message = ('Traffic conflict with ' + other + convergence
             + '. Coordinate with ' + controlPosition + ' and avoid conflicting game routes.').slice(0, 210);
           appendAiPilotPanelMessage('AI TRAFFIC', message, frequency, 'assistant');
           if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
@@ -4390,7 +4390,7 @@
       const humanOwner = getAtcPresenceOwner({ icao, service: aiPresenceService(service), frequency });
       if (humanOwner) {
         state.aiPanelMode = 'human';
-        const message = `HUMAN ${service} ACTIVE · ${humanOwner.callsign || humanOwner.controllerId}. Continue through the normal GeoFS multiplayer chat.`;
+        const message = `HUMAN ${service} ACTIVE · ${humanOwner.callsign || humanOwner.controllerId}. Continue through the normal multiplayer chat.`;
         appendAiPilotPanelMessage('HUMAN ATC', message, frequency, 'human');
         setAiPilotPanelStatus(message, 'human');
         return;
@@ -4516,7 +4516,7 @@
       const newHumanOwner = getAtcPresenceOwner({ icao, service: aiPresenceService(service), frequency });
       if (newHumanOwner) {
         state.aiPanelMode = 'human';
-        const message = `HUMAN ${service} ACTIVE · ${newHumanOwner.callsign || newHumanOwner.controllerId}. Use the normal GeoFS multiplayer chat.`;
+        const message = `HUMAN ${service} ACTIVE · ${newHumanOwner.callsign || newHumanOwner.controllerId}. Use the normal multiplayer chat.`;
         appendAiPilotPanelMessage('HUMAN ATC', message, frequency, 'human');
         setAiPilotPanelStatus(message, 'human');
         return;
