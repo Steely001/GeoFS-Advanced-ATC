@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.1.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.29.2.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -24,8 +24,12 @@ assert.match(source, /simulationMode: 'GEOFS_ROLEPLAY'/,
   'Pilot requests must be explicitly marked as GeoFS-only simulation');
 assert.match(source, /onGround: aircraft\.onGround === true/,
   'Pilot requests must transmit the positively confirmed GeoFS ground-contact state');
-assert.match(source, /groundMovementRequest && aircraft\.onGround !== true/,
-  'Only Ground surface-movement requests are blocked unless GeoFS confirms ground contact');
+assert.match(source, /isAiAircraftConfirmedOnAirportGround\(liveAircraft, stationContext\)/,
+  'The pilot panel must confirm local ground contact before calculating a taxi route');
+assert.match(source, /normalizedResult\.groundBlocked === true/,
+  'The pilot panel must honour a Worker ground block and never format a taxi route over it');
+assert.match(source, /Math\.abs\(Number\(aircraft\.altitudeFt\) - airportElevationFt\) > 150/,
+  'The ground-contact check must compare aircraft altitude with airport elevation');
 assert.match(source, /async function loadAiPilotAirportFrequencyDirectory/,
   'The pilot frequency directory must load independently from COM1 tuning');
 assert.match(source, /candidates\.sort\(\(a, b\) => a\.distanceNm - b\.distanceNm/,
