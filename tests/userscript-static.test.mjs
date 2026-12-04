@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.30.0.user.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../GeoFS_ATC_Desk_v4.31.0.user.js', import.meta.url), 'utf8');
 const services = [
   'CLEARANCE', 'GROUND', 'TOWER', 'APPROACH', 'DIRECTOR', 'DEPARTURE', 'CONTROL',
   'ATIS', 'WEATHER', 'FLIGHT SERVICE', 'RADIO OUTLET', 'CTAF', 'UNICOM', 'RAMP'
@@ -105,7 +105,7 @@ assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?state\.aiPanelLastFr
   'A COM frequency change must cancel the previous Approach schedule');
 assert.match(source, /stopApproachVectorSession\(\);[\s\S]*?stopAiPrivateChannel\(\)/,
   'Approach session timers must be cleared when the userscript unloads');
-assert.match(source, /workerBuild !== '4\.30\.0'/,
+assert.match(source, /workerBuild !== '4\.31\.0'/,
   'The pilot client must require the matching Worker build before enabling the new plan contract');
 assert.match(source, /AI_AIRPORT_COORDINATION_HEARTBEAT_MS = 10000/,
   'Coordination telemetry must not run on the Live Map refresh cycle');
@@ -116,3 +116,33 @@ assert.match(source, /AI_AIRPORT_COORDINATION_ALERT_COOLDOWN_MS = 60000/,
 assert.match(source, /airportTrafficCoordinator !== true/,
   'The client must require the shared airport Durable Object before enabling the AI workflow');
 console.log('PASS: periodic GeoFS traffic coordination heartbeats and proactive game-only alerts.');
+
+assert.match(source, /function getLocalAiFlightPlanData\(activeIndexOverride = null\)/,
+  'The pilot client must read the active GeoFS flight plan without modifying it');
+assert.match(source, /flightPlan: getLocalAiFlightPlanData\(\)/,
+  'The flight plan must be included in normal AI requests');
+assert.match(source, /function deriveFlightPlanDepartureRunway\(plan, chart, waypointType = 'DPT'\)/,
+  'Departure and arrival runways should be derived from DPT/DST flight-plan waypoints and chart geometry');
+assert.match(source, /async function sendProactiveAiPanelRequest\(proactiveIntent, pilotMessage, options = \{\}\)/,
+  'The pilot client must support automatic Worker requests without manual pilot prompts');
+assert.match(source, /AI_TRAFFIC_VECTOR_COOLDOWN_MS = 5 \* 60 \* 1000/,
+  'Proactive conflict vectors must have a per-airport cooldown');
+assert.match(source, /sendProactiveAiPanelRequest\([\s\S]*?'traffic_avoidance'/,
+  'Approach conflict alerts must trigger an automatic vector request');
+assert.match(source, /'approach_resume'[\s\S]*?Resume vectors to runway/,
+  'Approach must resume the destination runway sequence after a conflict clears');
+assert.match(source, /function startAiDepartureSession\(stationContext, aircraft, flightPlan\)/,
+  'A departure session must start automatically from Ground when a charted route and flight plan are available');
+assert.match(source, /async function advanceAiDepartureSession\(\)/,
+  'Departure guidance must progress automatically through Ground, Tower, Departure and Control');
+assert.match(source, /startAiDepartureSession\(context, aircraft, flightPlan\)/,
+  'Ground telemetry must activate proactive departure assistance');
+assert.match(source, /if \(state\.aiDepartureSession\) void advanceAiDepartureSession\(\)/,
+  'The departure session must be monitored locally without an additional map poll');
+assert.match(source, /session\.groundRoute\.routeLevel !== 'complete'/,
+  'A partial taxi route must stop short instead of implying a runway holding point');
+assert.match(source, /flightPlanSignature\(flightPlan\)/,
+  'Changes to the active flight plan must be detected during the departure session');
+assert.match(source, /workerBuild !== '4\\.31\\.0'/,
+  'The userscript must require the matching 4.31.0 Worker build');
+console.log('PASS: proactive traffic avoidance, flight-plan context and continuous departure session coverage.');
