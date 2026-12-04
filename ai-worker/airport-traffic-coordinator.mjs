@@ -180,7 +180,22 @@ export class GeoFSAirportTrafficCoordinator {
       if (heartbeat) {
         if (ownTrack) {
           for (const active of Object.values(state.active)) {
-            if (active.pilotId === pilotId) active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+            if (active.pilotId !== pilotId) continue;
+            if (active.kind === 'departure' && ownTrack.onGround === true) {
+              active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+            } else if (active.kind === 'arrival' && ownTrack.onGround === false) {
+              active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+            } else if (active.kind === 'arrival' && ownTrack.onGround === true) {
+              const activeRunwayIdent = validRunway(active.runway);
+              const activeRunwayRecord = geometry.find(item => Array.isArray(item?.ends)
+                && item.ends.some(end => validRunway(end?.id) === activeRunwayIdent));
+              const projection = activeRunwayRecord ? runwayProjection(ownTrack, activeRunwayRecord) : null;
+              const halfWidthNm = activeRunwayRecord && finite(activeRunwayRecord.widthM)
+                ? Number(activeRunwayRecord.widthM) / 3704 : 0.025;
+              const remainsOnRunway = !!projection && projection.t >= -0.015 && projection.t <= 1.015
+                && projection.distanceNm <= Math.max(0.035, halfWidthNm + 0.015);
+              if (remainsOnRunway) active.expiresAt = now + OPERATION_LOCK_TTL_MS;
+            }
           }
         }
         for (const [key, queued] of Object.entries(state.requests)) {
@@ -215,7 +230,7 @@ export class GeoFSAirportTrafficCoordinator {
           && projection.distanceNm <= Math.max(0.035, halfWidthNm + 0.015);
         const changedPhase = track && Number(track.updatedAt) > Number(active.grantedAt)
           && ((active.kind === 'departure' && track.onGround === false)
-            || (active.kind === 'arrival' && track.onGround === true && !onActiveRunway));
+            || (active.kind === 'arrival' && runwayRecord && track.onGround === true && !onActiveRunway));
         if (changedPhase || now > Number(active.expiresAt)) {
           delete state.active[activeRunway];
           if (changedPhase) delete state.requests[active.requestKey];
