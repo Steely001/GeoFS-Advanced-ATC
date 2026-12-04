@@ -567,7 +567,7 @@ for (const [index, pilotMessage] of [
   assert.equal(status, 200);
   assert.equal(json.decision, 'respond');
   assert.match(json.reply, /emergency priority noted/i);
-  assert.match(json.reply, /not real emergency support/i);
+  assert.doesNotMatch(json.reply, /GeoFS|simulation|simulated|simulator|game|role-play/i);
   assert.equal(geminiCalls, before, 'Emergency role-play uses bounded deterministic acknowledgement');
 }
 
