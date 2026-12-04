@@ -153,6 +153,8 @@ function base(pilotId, callsign, intent, runway = '09L') {
 
   const touchdown = base('pilot-arrival', 'ARR009', '');
   touchdown.aircraft.onGround = true;
+  touchdown.aircraft.lat = 47.45;
+  touchdown.aircraft.lon = -122.305;
   touchdown.aircraft.altitudeFt = 0;
   touchdown.aircraft.speedKnots = 30;
   const onRunway = await call(coordinator, touchdown);
