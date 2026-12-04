@@ -5454,7 +5454,7 @@
         : (state.approachVectorSession
           ? `Approach vectoring active · runway ${state.approachVectorSession.runway} · automatic updates armed.`
           : (service === 'APPROACH' && normalizedResult.decision === 'respond' && isSimVectorRequestForClient(text)
-            ? 'Approach response delivered · no automatic follow-on plan was available from the loaded runway chart.'
+            ? 'Approach response delivered · no further automatic updates are scheduled for this request.'
             : `AI ${service} · private conversation active · ${icao}`)), normalizedResult.decision === 'human_required' ? 'wait' : 'ok');
       if (state.virtualComReceiveEnabled && getNativeCom1Frequency() === frequency) {
         enqueueVirtualComSpeech(message, frequency, `AI ${service}`, false, true);
