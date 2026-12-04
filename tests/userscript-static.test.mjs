@@ -99,6 +99,10 @@ assert.match(source, /plan\.initialTargetDistanceNm[\s\S]*?targetDistanceNm/,
   'Approach schedules must contain distance targets rather than static model-generated headings');
 assert.match(source, /filter\(item => \{[\s\S]*?UNKNOWN[\s\S]*?\}\)\.slice\(0, 3\)/,
   'Unidentified multiplayer tracks must not create visible Approach conflict alerts');
+assert.match(source, /aircraft\.lat == null \|\| aircraft\.lon == null/,
+  'Scheduled vector delivery must depend on fresh aircraft position rather than unrelated speed or altitude fields');
+assert.doesNotMatch(source, /!Number\.isFinite\(aircraft\.altitudeFt\) \|\| aircraft\.speedKnots == null/,
+  'Missing optional telemetry fields must not silently block distance-triggered vector updates');
 assert.match(source, /async function advanceApproachVectorSession\(\)/,
   'Approach must automatically deliver each scheduled vector when its distance trigger is reached');
 assert.match(source, /deliverAiPanelMessage\([\s\S]*?session\.frequency[\s\S]*?stepReply/,
